@@ -18,7 +18,7 @@ test('a new user is added, signs in and must choose their own password', async (
   await expect(form.getByRole('status')).toContainText(`Added ${username}`)
 
   const row = page.getByRole('listitem').filter({ hasText: username })
-  await expect(row.getByText('Temporary password')).toBeVisible()
+  await expect(row.getByText('Temporary password', { exact: true })).toBeVisible()
 
   // The new user signs in on their own device.
   const theirs = await browser.newContext({ storageState: SIGNED_OUT })
@@ -30,13 +30,13 @@ test('a new user is added, signs in and must choose their own password', async (
   // The admin sees they've settled in.
   await page.reload()
   await expect(row).toBeVisible()
-  await expect(row.getByText('Temporary password')).toHaveCount(0)
+  await expect(row.getByText('Temporary password', { exact: true })).toHaveCount(0)
 
   // Resetting their password bounces them back to the change-password page.
   await row.getByRole('button', { name: 'Reset password' }).click()
   await row.getByLabel('New temporary password').fill('reset-temp-pass')
   await row.getByRole('button', { name: 'Set password' }).click()
-  await expect(row.getByText('Temporary password')).toBeVisible()
+  await expect(row.getByText('Temporary password', { exact: true })).toBeVisible()
 
   await theirPage.reload()
   await expect(theirPage.getByRole('heading', { name: 'Choose a new password' })).toBeVisible()

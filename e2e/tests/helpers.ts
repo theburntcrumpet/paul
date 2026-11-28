@@ -29,6 +29,24 @@ export async function chooseNewPassword(page: Page, current: string, next: strin
   await page.getByRole('button', { name: 'Save new password' }).click()
 }
 
+/**
+ * Calls the API with the page's cookies, echoing the CSRF cookie like the app does. Loads the
+ * app first if needed so the XSRF-TOKEN cookie exists.
+ */
+export async function apiCall(
+  page: Page,
+  method: 'POST' | 'PATCH' | 'DELETE',
+  url: string,
+  data?: unknown,
+) {
+  let token = (await page.context().cookies()).find((c) => c.name === 'XSRF-TOKEN')?.value
+  if (!token) {
+    await page.goto('/')
+    token = (await page.context().cookies()).find((c) => c.name === 'XSRF-TOKEN')?.value
+  }
+  return page.request.fetch(url, { method, data, headers: { 'X-XSRF-TOKEN': token ?? '' } })
+}
+
 export async function expectLibrary(page: Page) {
   await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible()
 }
