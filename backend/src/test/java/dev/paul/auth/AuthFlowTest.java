@@ -126,8 +126,8 @@ class AuthFlowTest extends IntegrationTest {
                 .hasStatusOk()
                 .bodyJson().hasPathSatisfying("$.mustChangePassword", m -> m.assertThat().isEqualTo(false));
 
-        // No longer blocked: an unknown API path now falls through to a plain 404.
-        assertThat(mvc.get().uri("/api/books").session(session)).hasStatus(HttpStatus.NOT_FOUND);
+        // No longer blocked.
+        assertThat(mvc.get().uri("/api/books").session(session)).hasStatusOk();
     }
 
     @Test
