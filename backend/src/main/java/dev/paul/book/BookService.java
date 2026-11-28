@@ -1,0 +1,210 @@
+package dev.paul.book;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+import dev.paul.storage.StorageService;
+import dev.paul.user.UserService;
+import dev.paul.web.ApiException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Books and their versions. Every change creates a new immutable {@link BookVersion}; the book row
+ * holds the current metadata and version number. All users can see and change all books.
+ */
+@Service
+@Transactional
+public class BookService {
+
+    public static final String DELETE_CONFIRMATION = "delete me";
+    static final int MAX_TITLE = 200;
+    static final int MAX_DESCRIPTION = 5000;
+    static final int MAX_TAGS = 20;
+    static final int MAX_TAG_LENGTH = 40;
+
+    private static final Logger log = LoggerFactory.getLogger(BookService.class);
+
+    private final BookRepository books;
+    private final BookVersionRepository versions;
+    private final StorageService storage;
+    private final UserService users;
+    private final JsonMapper json;
+
+    BookService(BookRepository books, BookVersionRepository versions, StorageService storage, UserService users,
+            JsonMapper json) {
+        this.books = books;
+        this.versions = versions;
+        this.storage = storage;
+        this.users = users;
+        this.json = json;
+    }
+
+    /** A book with the details of its current version. */
+    public record BookView(Book book, BookVersion current) {}
+
+    /** Creates a book at version 1 with an empty manuscript. */
+    public BookView create(String username, String title, String description, List<String> tags) {
+        Long userId = users.getByUsername(username).getId();
+        Book book = books.save(new Book(cleanTitle(title), cleanDescription(description), cleanTags(tags), userId));
+        int versionNo = book.nextVersion();
+        String content = "";
+        String key = Manuscripts.contentKey(book.getId(), versionNo);
+        storage.write(key, content);
+        deleteFilesIfRolledBack(book.getId());
+        BookVersion version = versions.save(snapshot(book, versionNo, BookVersion.Kind.CREATE, key,
+                Manuscripts.sha256(content), Manuscripts.wordCount(content), userId));
+        return new BookView(book, version);
+    }
+
+    @Transactional(readOnly = true)
+    public List<BookView> list() {
+        List<BookView> result = new ArrayList<>();
+        for (Book book : books.findAllByOrderByUpdatedAtDesc()) {
+            result.add(new BookView(book, currentVersionOf(book)));
+        }
+        return result;
+    }
+
+    @Transactional(readOnly = true)
+    public BookView get(long id) {
+        Book book = find(id);
+        return new BookView(book, currentVersionOf(book));
+    }
+
+    /**
+     * Changes title, description and/or tags ({@code null} leaves a field unchanged). Creates a
+     * METADATA version that reuses the current manuscript file; does nothing if nothing changed.
+     */
+    public BookView updateMetadata(String username, long id, String title, String description, List<String> tags) {
+        Book book = find(id);
+        BookVersion current = currentVersionOf(book);
+        String newTitle = title == null ? book.getTitle() : cleanTitle(title);
+        String newDescription = description == null ? book.getDescription() : cleanDescription(description);
+        Set<String> newTags = tags == null ? book.getTags() : cleanTags(tags);
+        if (newTitle.equals(book.getTitle()) && newDescription.equals(book.getDescription())
+                && newTags.equals(book.getTags())) {
+            return new BookView(book, current);
+        }
+        book.setMetadata(newTitle, newDescription, newTags);
+        int versionNo = book.nextVersion();
+        BookVersion version = versions.save(snapshot(book, versionNo, BookVersion.Kind.METADATA,
+                current.getContentPath(), current.getContentSha256(), current.getWordCount(),
+                users.getByUsername(username).getId()));
+        return new BookView(book, version);
+    }
+
+    /** Deletes the book, its versions and its files. The caller must send {@value #DELETE_CONFIRMATION}. */
+    public void delete(long id, String confirmation) {
+        if (confirmation == null || !DELETE_CONFIRMATION.equals(confirmation.strip().toLowerCase(Locale.ROOT))) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "CONFIRMATION_REQUIRED",
+                    "Type \"" + DELETE_CONFIRMATION + "\" to delete this book");
+        }
+        Book book = find(id);
+        books.delete(book);
+        String prefix = Manuscripts.bookPrefix(id);
+        runAfterCommit(() -> storage.deleteTree(prefix));
+    }
+
+    private Book find(long id) {
+        return books.findById(id)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "BOOK_NOT_FOUND", "Book not found"));
+    }
+
+    private BookVersion currentVersionOf(Book book) {
+        return versions.findByBookIdAndVersionNo(book.getId(), book.getCurrentVersion())
+                .orElseThrow(() -> new IllegalStateException(
+                        "Book " + book.getId() + " has no version " + book.getCurrentVersion()));
+    }
+
+    private BookVersion snapshot(Book book, int versionNo, BookVersion.Kind kind, String contentPath,
+            String sha, int wordCount, Long userId) {
+        return new BookVersion(book.getId(), versionNo, kind, book.getTitle(), book.getDescription(),
+                json.writeValueAsString(book.getTags().stream().sorted(String.CASE_INSENSITIVE_ORDER).toList()),
+                contentPath, sha, wordCount, userId);
+    }
+
+    /** Files are written before the transaction commits; remove them again if it rolls back. */
+    private void deleteFilesIfRolledBack(long bookId) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCompletion(int status) {
+                    if (status == STATUS_ROLLED_BACK) {
+                        safeDeleteTree(Manuscripts.bookPrefix(bookId));
+                    }
+                }
+            });
+        }
+    }
+
+    private void runAfterCommit(Runnable action) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            });
+        } else {
+            action.run();
+        }
+    }
+
+    private void safeDeleteTree(String prefix) {
+        try {
+            storage.deleteTree(prefix);
+        } catch (RuntimeException e) {
+            log.warn("Could not clean up {} after a rolled-back transaction", prefix, e);
+        }
+    }
+
+    static String cleanTitle(String title) {
+        String clean = title == null ? "" : title.strip().replaceAll("\\s+", " ");
+        if (clean.isEmpty() || clean.length() > MAX_TITLE) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_TITLE",
+                    "Title must be between 1 and " + MAX_TITLE + " characters");
+        }
+        return clean;
+    }
+
+    static String cleanDescription(String description) {
+        String clean = description == null ? "" : description.strip();
+        if (clean.length() > MAX_DESCRIPTION) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DESCRIPTION",
+                    "Description must be at most " + MAX_DESCRIPTION + " characters");
+        }
+        return clean;
+    }
+
+    /** Trims and de-duplicates tags case-insensitively, keeping the first spelling. */
+    static Set<String> cleanTags(List<String> tags) {
+        Map<String, String> unique = new LinkedHashMap<>();
+        for (String tag : tags == null ? List.<String>of() : tags) {
+            String clean = tag == null ? "" : tag.strip().replaceAll("\\s+", " ");
+            if (clean.isEmpty()) {
+                continue;
+            }
+            if (clean.length() > MAX_TAG_LENGTH) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_TAG",
+                        "Tags must be at most " + MAX_TAG_LENGTH + " characters");
+            }
+            unique.putIfAbsent(clean.toLowerCase(Locale.ROOT), clean);
+        }
+        if (unique.size() > MAX_TAGS) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "TOO_MANY_TAGS", "A book can have at most " + MAX_TAGS + " tags");
+        }
+        return new LinkedHashSet<>(unique.values());
+    }
+}
