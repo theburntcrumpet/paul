@@ -102,6 +102,25 @@ export interface UserSummary {
   createdAt: string
 }
 
+export interface Book {
+  id: number
+  title: string
+  description: string
+  tags: string[]
+  currentVersion: number
+  wordCount: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface BookInput {
+  title: string
+  description: string
+  tags: string[]
+}
+
+export const DELETE_CONFIRMATION = 'delete me'
+
 export const api = {
   health: () => apiFetch<Health>('/api/health'),
   auth: {
@@ -122,6 +141,15 @@ export const api = {
         method: 'POST',
         json: { currentPassword, newPassword },
       }),
+  },
+  books: {
+    list: () => apiFetch<Book[]>('/api/books'),
+    get: (id: number) => apiFetch<Book>(`/api/books/${id}`),
+    create: (input: BookInput) => apiFetch<Book>('/api/books', { method: 'POST', json: input }),
+    update: (id: number, changes: Partial<BookInput>) =>
+      apiFetch<Book>(`/api/books/${id}`, { method: 'PATCH', json: changes }),
+    delete: (id: number, confirm: string) =>
+      apiFetch<void>(`/api/books/${id}`, { method: 'DELETE', json: { confirm } }),
   },
   users: {
     list: () => apiFetch<UserSummary[]>('/api/users'),
