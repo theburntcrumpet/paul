@@ -33,6 +33,8 @@ public class BookService {
     static final int MAX_DESCRIPTION = 5000;
     static final int MAX_TAGS = 20;
     static final int MAX_TAG_LENGTH = 40;
+    /** Roughly 1.5 million words: far beyond any novel, small enough to keep in memory. */
+    static final int MAX_CONTENT_CHARS = 10_000_000;
 
     private static final Logger log = LoggerFactory.getLogger(BookService.class);
 
@@ -105,6 +107,59 @@ public class BookService {
         return new BookView(book, version);
     }
 
+    /** The manuscript of the current version. */
+    public record Content(int version, String content, int wordCount) {}
+
+    @Transactional(readOnly = true)
+    public Content getContent(long id) {
+        BookVersion current = currentVersionOf(find(id));
+        return new Content(current.getVersionNo(), readContent(current), current.getWordCount());
+    }
+
+    /**
+     * Saves a new manuscript. {@code baseVersion} is the version the editor started from; if the
+     * book has moved on since (another device saved), nothing is written and a 409
+     * {@code VERSION_CONFLICT} tells the client which version is now current. Saving text identical
+     * to the current version creates no new version.
+     */
+    public Content saveContent(String username, long id, int baseVersion, String content, BookVersion.Kind kind) {
+        if (kind != BookVersion.Kind.AUTOSAVE && kind != BookVersion.Kind.MANUAL) {
+            throw new IllegalArgumentException("Content saves are AUTOSAVE or MANUAL, not " + kind);
+        }
+        if (content == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_CONTENT", "Content is required");
+        }
+        if (content.length() > MAX_CONTENT_CHARS) {
+            throw new ApiException(HttpStatus.CONTENT_TOO_LARGE, "CONTENT_TOO_LARGE",
+                    "Manuscripts are limited to " + MAX_CONTENT_CHARS / 1_000_000 + " million characters");
+        }
+        Book book = find(id);
+        BookVersion current = currentVersionOf(book);
+        if (baseVersion != book.getCurrentVersion()) {
+            throw new VersionConflictException(book.getCurrentVersion());
+        }
+        String sha = Manuscripts.sha256(content);
+        if (sha.equals(current.getContentSha256())) {
+            return new Content(current.getVersionNo(), content, current.getWordCount());
+        }
+        BookVersion saved = writeContentVersion(book, kind, content, sha, users.getByUsername(username).getId());
+        return new Content(saved.getVersionNo(), content, saved.getWordCount());
+    }
+
+    /** Creates a new version of {@code book} whose manuscript is {@code content}. */
+    BookVersion writeContentVersion(Book book, BookVersion.Kind kind, String content, String sha, Long userId) {
+        int versionNo = book.nextVersion();
+        String key = Manuscripts.contentKey(book.getId(), versionNo);
+        storage.write(key, content);
+        deleteFileIfRolledBack(key);
+        return versions.save(snapshot(book, versionNo, kind, key, sha, Manuscripts.wordCount(content), userId));
+    }
+
+    String readContent(BookVersion version) {
+        return storage.read(version.getContentPath()).orElseThrow(() -> new IllegalStateException(
+                "Manuscript file missing for book " + version.getBookId() + " v" + version.getVersionNo()));
+    }
+
     /** Deletes the book, its versions and its files. The caller must send {@value #DELETE_CONFIRMATION}. */
     public void delete(long id, String confirmation) {
         if (confirmation == null || !DELETE_CONFIRMATION.equals(confirmation.strip().toLowerCase(Locale.ROOT))) {
@@ -143,6 +198,23 @@ public class BookService {
                 public void afterCompletion(int status) {
                     if (status == STATUS_ROLLED_BACK) {
                         safeDeleteTree(Manuscripts.bookPrefix(bookId));
+                    }
+                }
+            });
+        }
+    }
+
+    private void deleteFileIfRolledBack(String key) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCompletion(int status) {
+                    if (status == STATUS_ROLLED_BACK) {
+                        try {
+                            storage.delete(key);
+                        } catch (RuntimeException e) {
+                            log.warn("Could not clean up {} after a rolled-back transaction", key, e);
+                        }
                     }
                 }
             });
