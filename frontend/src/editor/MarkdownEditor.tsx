@@ -1,0 +1,182 @@
+import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
+import { markdown } from '@codemirror/lang-markdown'
+import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
+import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search'
+import { EditorState, Transaction } from '@codemirror/state'
+import { EditorView, keymap, placeholder } from '@codemirror/view'
+import { tags } from '@lezer/highlight'
+import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
+
+export interface MarkdownEditorHandle {
+  getText(): string
+  /** Replaces the whole document (e.g. after loading a newer version). Not undoable. */
+  setText(text: string): void
+  /** Moves the cursor to `pos` and scrolls it to the top of the editor. */
+  jumpTo(pos: number): void
+  focus(): void
+}
+
+interface MarkdownEditorProps {
+  initialText: string
+  /** Called on every edit; read the text lazily via the handle to keep typing cheap. */
+  onEdit?: () => void
+  /** The 1-based line at the top of the viewport, reported as the reader scrolls. */
+  onTopLineChange?: (line: number) => void
+  /** Ctrl/Cmd+S. */
+  onSave?: () => void
+  ariaLabel?: string
+}
+
+/**
+ * Markdown is the source of truth; styling makes it read like a page: chapter headings are
+ * large, emphasis is italic, and markdown punctuation is muted.
+ */
+const writerHighlight = HighlightStyle.define([
+  { tag: tags.heading1, fontSize: '1.6em', fontWeight: '600', fontFamily: 'var(--font-serif)' },
+  {
+    tag: tags.heading2,
+    fontSize: '1.25em',
+    fontStyle: 'italic',
+    fontFamily: 'var(--font-serif)',
+  },
+  { tag: [tags.heading3, tags.heading4], fontWeight: '600' },
+  { tag: tags.emphasis, fontStyle: 'italic' },
+  { tag: tags.strong, fontWeight: '700' },
+  { tag: tags.strikethrough, textDecoration: 'line-through' },
+  { tag: tags.quote, fontStyle: 'italic', color: 'var(--color-muted)' },
+  { tag: [tags.processingInstruction, tags.contentSeparator], color: 'var(--color-muted)' },
+  { tag: tags.link, color: 'var(--color-accent)', textDecoration: 'underline' },
+  { tag: tags.monospace, fontFamily: 'ui-monospace, monospace', fontSize: '0.9em' },
+])
+
+const writerTheme = EditorView.theme({
+  '&': {
+    height: '100%',
+    fontSize: '1.125rem',
+    backgroundColor: 'transparent',
+    color: 'var(--color-ink)',
+  },
+  '&.cm-focused': { outline: 'none' },
+  '.cm-scroller': {
+    fontFamily: 'var(--font-serif)',
+    lineHeight: '1.7',
+    overflow: 'auto',
+    overscrollBehavior: 'contain',
+  },
+  '.cm-content': {
+    maxWidth: '42rem',
+    margin: '0 auto',
+    padding: '2rem 1.25rem 40vh',
+    caretColor: 'var(--color-accent)',
+  },
+  '.cm-line': { padding: '0' },
+  '.cm-cursor': { borderLeftColor: 'var(--color-accent)', borderLeftWidth: '2px' },
+  '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection': {
+    backgroundColor: 'color-mix(in srgb, var(--color-accent) 22%, transparent)',
+  },
+  '.cm-placeholder': { color: 'var(--color-muted)', fontStyle: 'italic' },
+  '.cm-panels': { backgroundColor: 'var(--color-paper)', color: 'var(--color-ink)' },
+})
+
+export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(
+  function MarkdownEditor({ initialText, onEdit, onTopLineChange, onSave, ariaLabel }, ref) {
+    const host = useRef<HTMLDivElement>(null)
+    const view = useRef<EditorView>(null)
+    // Keep the latest callbacks without recreating the editor.
+    const callbacks = useRef({ onEdit, onTopLineChange, onSave })
+    callbacks.current = { onEdit, onTopLineChange, onSave }
+    // The editor owns its document after mount; these only seed it.
+    const initial = useRef({ text: initialText, label: ariaLabel ?? 'Manuscript' })
+
+    useEffect(() => {
+      if (!host.current) return
+      let lastTopLine = 0
+      const reportTopLine = (v: EditorView) => {
+        const block = v.lineBlockAtHeight(v.scrollDOM.scrollTop)
+        const line = v.state.doc.lineAt(Math.min(block.from, v.state.doc.length)).number
+        if (line !== lastTopLine) {
+          lastTopLine = line
+          callbacks.current.onTopLineChange?.(line)
+        }
+      }
+      const editor = new EditorView({
+        parent: host.current,
+        state: EditorState.create({
+          doc: initial.current.text,
+          extensions: [
+            history(),
+            search({ top: true }),
+            highlightSelectionMatches(),
+            keymap.of([
+              {
+                key: 'Mod-s',
+                preventDefault: true,
+                run: () => {
+                  callbacks.current.onSave?.()
+                  return true
+                },
+              },
+              ...searchKeymap,
+              ...historyKeymap,
+              ...defaultKeymap,
+              indentWithTab,
+            ]),
+            markdown(),
+            syntaxHighlighting(writerHighlight),
+            EditorView.lineWrapping,
+            EditorView.contentAttributes.of({
+              spellcheck: 'true',
+              autocorrect: 'on',
+              autocapitalize: 'sentences',
+              'aria-label': initial.current.label,
+              'aria-multiline': 'true',
+            }),
+            placeholder('Start writing… Use “# Chapter 1 – …” for chapters.'),
+            writerTheme,
+            EditorView.updateListener.of((update) => {
+              if (update.docChanged) callbacks.current.onEdit?.()
+              if (update.docChanged || update.selectionSet || update.viewportChanged)
+                reportTopLine(update.view)
+            }),
+            EditorView.domEventHandlers({
+              scroll: (_event, v) => {
+                reportTopLine(v)
+                return false
+              },
+            }),
+          ],
+        }),
+      })
+      view.current = editor
+      return () => {
+        editor.destroy()
+        view.current = null
+      }
+    }, [])
+
+    useImperativeHandle(ref, () => ({
+      getText: () => view.current?.state.doc.toString() ?? '',
+      setText: (text: string) => {
+        const v = view.current
+        if (!v) return
+        v.dispatch({
+          changes: { from: 0, to: v.state.doc.length, insert: text },
+          annotations: Transaction.addToHistory.of(false),
+        })
+      },
+      jumpTo: (pos: number) => {
+        const v = view.current
+        if (!v) return
+        const at = Math.min(pos, v.state.doc.length)
+        v.dispatch({
+          selection: { anchor: at },
+          effects: EditorView.scrollIntoView(at, { y: 'start', yMargin: 24 }),
+        })
+        v.focus()
+      },
+      focus: () => view.current?.focus(),
+    }))
+
+    return <div ref={host} className="h-full min-h-0" data-testid="markdown-editor" />
+  },
+)

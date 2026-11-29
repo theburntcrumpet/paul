@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router'
 import type { Book } from '../api/client'
 import { DeleteBookDialog, EditBookDialog } from '../books/BookDialogs'
 import { BookForm } from '../books/BookForm'
@@ -58,7 +59,11 @@ export function BookCard({ book, actions }: { book: Book; actions?: React.ReactN
   const words = new Intl.NumberFormat('en-GB').format(book.wordCount)
   return (
     <li className="flex flex-col rounded-xl border border-line p-4">
-      <h2 className="font-serif text-xl leading-snug">{book.title}</h2>
+      <h2 className="font-serif text-xl leading-snug">
+        <Link to={`/books/${book.id}`} className="hover:text-accent hover:underline">
+          {book.title}
+        </Link>
+      </h2>
       {book.description && (
         <p className="mt-2 line-clamp-3 text-sm text-muted">{book.description}</p>
       )}
