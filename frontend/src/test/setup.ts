@@ -1,4 +1,6 @@
+import 'fake-indexeddb/auto'
 import '@testing-library/jest-dom'
+import { clear } from 'idb-keyval'
 
 // CodeMirror measures text with Range geometry, which jsdom doesn't implement.
 const emptyRect = (): DOMRect =>
@@ -19,3 +21,9 @@ const emptyRectList = (): DOMRectList =>
 Range.prototype.getBoundingClientRect ??= emptyRect
 Range.prototype.getClientRects ??= emptyRectList
 document.elementFromPoint ??= () => null
+
+// Editor drafts live in IndexedDB; start every test with none. (Not afterEach: unmounting the
+// editor at the end of a test rightly saves a draft of unsaved text.)
+beforeEach(async () => {
+  await clear()
+})
