@@ -1,6 +1,6 @@
 # Paul – Implementation Plan
 
-Status: **M0 in progress.** Open questions are listed at the end.
+Status: **M0 and M1 merged; M2 (books) in review.** Open questions are listed at the end.
 
 ---
 
