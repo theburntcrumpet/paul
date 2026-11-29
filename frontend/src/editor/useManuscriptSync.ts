@@ -74,6 +74,8 @@ export function useManuscriptSync({ bookId, title, initial, editor, onReplaced }
   }, [])
 
   /** The editor's text, or null once the editor is gone (never treat that as "empty"). */
+  const currentKind = (): SaveState['kind'] => stateRef.current.kind
+
   const text = useCallback((): string | null => editor.current?.getText() ?? null, [editor])
   const blocked = () => {
     const kind = stateRef.current.kind
@@ -325,6 +327,36 @@ export function useManuscriptSync({ bookId, title, initial, editor, onReplaced }
     }
   }, [checkRemote, save])
 
+  /**
+   * Restores an older version's text as a new version. Unsaved edits are saved first, so they
+   * stay in the history too; nothing is discarded.
+   */
+  const revertTo = useCallback(
+    async (version: number) => {
+      const kind = stateRef.current.kind
+      if (kind === 'conflict' || kind === 'stale-draft') {
+        throw new Error('Resolve the unsaved changes first')
+      }
+      if (kind !== 'saved') {
+        await save({ autosave: false })
+        // save() updates the state; re-read it rather than trusting the narrowing from above.
+        if (currentKind() !== 'saved') {
+          throw new Error('Your latest changes couldn’t be saved, so nothing was restored')
+        }
+      }
+      clearTimers()
+      const [result, old] = await Promise.all([
+        api.books.revert(bookId, version, base.current),
+        api.books.versionContent(bookId, version),
+      ])
+      replaceWith({ version: result.version, content: old.content, wordCount: result.wordCount })
+      await clearDraft(bookId)
+      setState({ kind: 'saved' })
+      setNotice({ text: `Restored the text from version ${version}.` })
+    },
+    [bookId, clearTimers, replaceWith, save, setState],
+  )
+
   /** Called by the editor as it unmounts, with its final text. */
   const flushOnUnmount = useCallback(
     (content: string) => {
@@ -344,6 +376,10 @@ export function useManuscriptSync({ bookId, title, initial, editor, onReplaced }
     notice,
     edited,
     flushOnUnmount,
+    revertTo,
+    /** The version this editor's text is based on. */
+    baseVersion: () => base.current,
+    currentText: () => text() ?? '',
     saveNow: () => save({ autosave: false }),
     loadLatest,
     keepMine,

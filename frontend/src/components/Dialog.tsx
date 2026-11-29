@@ -8,6 +8,8 @@ interface DialogProps {
   children: ReactNode
   /** Optional line under the title. */
   description?: ReactNode
+  /** `wide` for content such as version comparisons. */
+  size?: 'normal' | 'wide'
 }
 
 const FOCUSABLE =
@@ -18,7 +20,14 @@ const FOCUSABLE =
  * dialog when it opens, Tab stays inside it, Escape or the backdrop closes it, and focus returns
  * to whatever opened it.
  */
-export function Dialog({ open, title, onClose, children, description }: DialogProps) {
+export function Dialog({
+  open,
+  title,
+  onClose,
+  children,
+  description,
+  size = 'normal',
+}: DialogProps) {
   const titleId = useId()
   const descriptionId = useId()
   const panel = useRef<HTMLDivElement>(null)
@@ -72,7 +81,9 @@ export function Dialog({ open, title, onClose, children, description }: DialogPr
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
         onKeyDown={onKeyDown}
-        className="max-h-[90dvh] w-full overflow-y-auto rounded-t-2xl bg-paper p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-xl sm:max-w-lg sm:rounded-2xl"
+        className={`max-h-[90dvh] w-full overflow-y-auto rounded-t-2xl bg-paper p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-xl sm:rounded-2xl ${
+          size === 'wide' ? 'sm:max-w-4xl' : 'sm:max-w-lg'
+        }`}
       >
         <h2 id={titleId} className="font-serif text-2xl">
           {title}

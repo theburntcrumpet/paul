@@ -5,6 +5,7 @@ import { api, ApiError, type Book, type Manuscript } from '../api/client'
 import { Dialog } from '../components/Dialog'
 import { Button, FormError } from '../components/forms'
 import { ChapterOutline } from '../editor/ChapterOutline'
+import { HistoryPanel } from '../editor/HistoryPanel'
 import { MarkdownEditor, type MarkdownEditorHandle } from '../editor/MarkdownEditor'
 import { activeEntry, parseOutline, type OutlineEntry } from '../editor/outline'
 import { useManuscriptSync, type SaveState } from '../editor/useManuscriptSync'
@@ -51,6 +52,7 @@ function Editor({ book, manuscript }: { book: Book; manuscript: Manuscript }) {
   const [words, setWords] = useState(() => wordCount(manuscript.content))
   const [topLine, setTopLine] = useState(1)
   const [chaptersOpen, setChaptersOpen] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
   const analyseTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
 
   const analyse = useCallback(() => {
@@ -102,6 +104,9 @@ function Editor({ book, manuscript }: { book: Book; manuscript: Manuscript }) {
         <div className="flex gap-2">
           <Button variant="secondary" className="lg:hidden" onClick={() => setChaptersOpen(true)}>
             Chapters
+          </Button>
+          <Button variant="secondary" onClick={() => setHistoryOpen(true)}>
+            History
           </Button>
           <a
             href={api.books.downloadUrl(book.id)}
@@ -167,6 +172,15 @@ function Editor({ book, manuscript }: { book: Book; manuscript: Manuscript }) {
           />
         </div>
       </div>
+
+      <HistoryPanel
+        book={book}
+        open={historyOpen}
+        onClose={() => setHistoryOpen(false)}
+        currentText={sync.currentText}
+        currentVersion={sync.baseVersion()}
+        onRestore={sync.revertTo}
+      />
 
       <Dialog open={chaptersOpen} title="Chapters" onClose={() => setChaptersOpen(false)}>
         <div className="-mx-5">
