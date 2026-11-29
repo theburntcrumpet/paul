@@ -35,7 +35,7 @@ export async function chooseNewPassword(page: Page, current: string, next: strin
  */
 export async function apiCall(
   page: Page,
-  method: 'POST' | 'PATCH' | 'DELETE',
+  method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   url: string,
   data?: unknown,
 ) {
