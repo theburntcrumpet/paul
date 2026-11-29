@@ -35,6 +35,7 @@ public class BookService {
     static final int MAX_TAG_LENGTH = 40;
     /** Roughly 1.5 million words: far beyond any novel, small enough to keep in memory. */
     static final int MAX_CONTENT_CHARS = 10_000_000;
+    static final int MAX_VERSIONS_TO_KEEP = 100_000;
 
     private static final Logger log = LoggerFactory.getLogger(BookService.class);
 
@@ -104,7 +105,58 @@ public class BookService {
         BookVersion version = versions.save(snapshot(book, versionNo, BookVersion.Kind.METADATA,
                 current.getContentPath(), current.getContentSha256(), current.getWordCount(),
                 users.getByUsername(username).getId()));
+        applyRetention(book);
         return new BookView(book, version);
+    }
+
+    /**
+     * Sets how many versions to keep ({@value Book#KEEP_ALL} = all) and prunes immediately. This is
+     * a setting, not a change to the book, so it does not create a version.
+     */
+    public BookView setVersionsToKeep(long id, int versionsToKeep) {
+        if (versionsToKeep != Book.KEEP_ALL && (versionsToKeep < 1 || versionsToKeep > MAX_VERSIONS_TO_KEEP)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_VERSIONS_TO_KEEP",
+                    "Keep all versions (-1) or between 1 and " + MAX_VERSIONS_TO_KEEP);
+        }
+        Book book = find(id);
+        book.setVersionsToKeep(versionsToKeep);
+        applyRetention(book);
+        return new BookView(book, currentVersionOf(book));
+    }
+
+    @Transactional(readOnly = true)
+    public long versionCount(long id) {
+        return versions.countByBookId(id);
+    }
+
+    /**
+     * Deletes all but the newest {@code versionsToKeep} versions. The current version is always the
+     * newest, so it always survives. A manuscript file is only deleted once no remaining version
+     * points at it (metadata-only versions share the previous version's file).
+     */
+    void applyRetention(Book book) {
+        int keep = book.getVersionsToKeep();
+        if (keep == Book.KEEP_ALL) {
+            return;
+        }
+        List<BookVersion> all = versions.findByBookIdOrderByVersionNoDesc(book.getId());
+        if (all.size() <= keep) {
+            return;
+        }
+        List<BookVersion> kept = all.subList(0, keep);
+        List<BookVersion> doomed = all.subList(keep, all.size());
+        Set<String> stillUsed = new LinkedHashSet<>();
+        kept.forEach(v -> stillUsed.add(v.getContentPath()));
+        Set<String> orphaned = new LinkedHashSet<>();
+        doomed.stream().map(BookVersion::getContentPath).filter(p -> !stillUsed.contains(p)).forEach(orphaned::add);
+        versions.deleteAllInBatch(doomed);
+        runAfterCommit(() -> orphaned.forEach(path -> {
+            try {
+                storage.delete(path);
+            } catch (RuntimeException e) {
+                log.warn("Could not delete old manuscript {}", path, e);
+            }
+        }));
     }
 
     /** The manuscript of the current version. */
@@ -152,7 +204,9 @@ public class BookService {
         String key = Manuscripts.contentKey(book.getId(), versionNo);
         storage.write(key, content);
         deleteFileIfRolledBack(key);
-        return versions.save(snapshot(book, versionNo, kind, key, sha, Manuscripts.wordCount(content), userId));
+        BookVersion version = versions.save(snapshot(book, versionNo, kind, key, sha, Manuscripts.wordCount(content), userId));
+        applyRetention(book);
+        return version;
     }
 
     String readContent(BookVersion version) {

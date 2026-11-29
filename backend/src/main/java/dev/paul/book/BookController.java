@@ -32,21 +32,26 @@ public class BookController {
             List<String> tags,
             int currentVersion,
             int wordCount,
+            int versionsToKeep,
+            long versionCount,
             Instant createdAt,
-            Instant updatedAt) {
+            Instant updatedAt) {}
 
-        static BookResponse of(BookService.BookView view) {
-            Book book = view.book();
-            return new BookResponse(book.getId(), book.getTitle(), book.getDescription(),
-                    book.getTags().stream().sorted(String.CASE_INSENSITIVE_ORDER).toList(),
-                    book.getCurrentVersion(), view.current().getWordCount(), book.getCreatedAt(), book.getUpdatedAt());
-        }
+    private BookResponse toResponse(BookService.BookView view) {
+        Book book = view.book();
+        return new BookResponse(book.getId(), book.getTitle(), book.getDescription(),
+                book.getTags().stream().sorted(String.CASE_INSENSITIVE_ORDER).toList(),
+                book.getCurrentVersion(), view.current().getWordCount(), book.getVersionsToKeep(),
+                books.versionCount(book.getId()), book.getCreatedAt(), book.getUpdatedAt());
     }
 
     public record CreateBookRequest(@NotNull String title, String description, List<String> tags) {}
 
-    /** Fields left out (or {@code null}) are unchanged. */
-    public record UpdateBookRequest(String title, String description, List<String> tags) {}
+    /**
+     * Fields left out (or {@code null}) are unchanged. Title, description and tags are part of the
+     * book (a change creates a version); {@code versionsToKeep} is a setting (-1 = all) and does not.
+     */
+    public record UpdateBookRequest(String title, String description, List<String> tags, Integer versionsToKeep) {}
 
     public record DeleteBookRequest(String confirm) {}
 
@@ -58,24 +63,28 @@ public class BookController {
 
     @GetMapping
     public List<BookResponse> list() {
-        return books.list().stream().map(BookResponse::of).toList();
+        return books.list().stream().map(this::toResponse).toList();
     }
 
     @GetMapping("/{id}")
     public BookResponse get(@PathVariable long id) {
-        return BookResponse.of(books.get(id));
+        return toResponse(books.get(id));
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public BookResponse create(@Valid @RequestBody CreateBookRequest body, Authentication auth) {
-        return BookResponse.of(books.create(auth.getName(), body.title(), body.description(), body.tags()));
+        return toResponse(books.create(auth.getName(), body.title(), body.description(), body.tags()));
     }
 
-    /** Changes title, description and/or tags; each real change creates a new version. */
+    /** Changes title, description, tags and/or how many versions to keep. */
     @PatchMapping("/{id}")
     public BookResponse update(@PathVariable long id, @RequestBody UpdateBookRequest body, Authentication auth) {
-        return BookResponse.of(books.updateMetadata(auth.getName(), id, body.title(), body.description(), body.tags()));
+        BookService.BookView view = books.updateMetadata(auth.getName(), id, body.title(), body.description(), body.tags());
+        if (body.versionsToKeep() != null) {
+            view = books.setVersionsToKeep(id, body.versionsToKeep());
+        }
+        return toResponse(view);
     }
 
     public record ContentResponse(int version, String content, int wordCount) {}

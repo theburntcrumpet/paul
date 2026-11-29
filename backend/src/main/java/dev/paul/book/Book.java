@@ -24,6 +24,8 @@ import org.hibernate.type.SqlTypes;
 @Table(name = "books")
 public class Book {
 
+    public static final int KEEP_ALL = -1;
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @JdbcTypeCode(SqlTypes.INTEGER) // SQLite rowid alias
@@ -43,6 +45,10 @@ public class Book {
 
     @Column(name = "current_version", nullable = false)
     private int currentVersion;
+
+    /** -1 keeps every version; N >= 1 keeps the newest N. */
+    @Column(name = "versions_to_keep", nullable = false)
+    private int versionsToKeep = KEEP_ALL;
 
     @Column(name = "created_by")
     @JdbcTypeCode(SqlTypes.INTEGER)
@@ -92,6 +98,14 @@ public class Book {
 
     public int getCurrentVersion() {
         return currentVersion;
+    }
+
+    public int getVersionsToKeep() {
+        return versionsToKeep;
+    }
+
+    void setVersionsToKeep(int versionsToKeep) {
+        this.versionsToKeep = versionsToKeep;
     }
 
     public Long getCreatedBy() {

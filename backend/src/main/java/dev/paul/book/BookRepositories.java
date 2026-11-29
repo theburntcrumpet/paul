@@ -15,4 +15,6 @@ interface BookVersionRepository extends JpaRepository<BookVersion, Long> {
     Optional<BookVersion> findByBookIdAndVersionNo(Long bookId, int versionNo);
 
     List<BookVersion> findByBookIdOrderByVersionNoDesc(Long bookId);
+
+    long countByBookId(Long bookId);
 }
