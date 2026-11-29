@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { Book } from '../api/client'
+import { DeleteBookDialog, EditBookDialog } from '../books/BookDialogs'
 import { BookForm } from '../books/BookForm'
 import { relativeTime } from '../books/relativeTime'
 import { useBooks, useCreateBook } from '../books/useBooks'
@@ -29,7 +30,7 @@ export function LibraryPage() {
       {books.data && books.data.length > 0 && (
         <ul aria-label="Books" className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {books.data.map((book) => (
-            <BookCard key={book.id} book={book} />
+            <LibraryBook key={book.id} book={book} />
           ))}
         </ul>
       )}
@@ -76,6 +77,41 @@ export function BookCard({ book, actions }: { book: Book; actions?: React.ReactN
       </p>
       {actions && <div className="mt-3 flex gap-2 border-t border-line pt-3">{actions}</div>}
     </li>
+  )
+}
+
+function LibraryBook({ book }: { book: Book }) {
+  const [dialog, setDialog] = useState<'edit' | 'delete'>()
+  return (
+    <>
+      <BookCard
+        book={book}
+        actions={
+          <>
+            <Button
+              variant="secondary"
+              aria-label={`Edit details of ${book.title}`}
+              onClick={() => setDialog('edit')}
+            >
+              Edit details
+            </Button>
+            <Button
+              variant="secondary"
+              aria-label={`Delete ${book.title}`}
+              onClick={() => setDialog('delete')}
+            >
+              Delete
+            </Button>
+          </>
+        }
+      />
+      <EditBookDialog book={book} open={dialog === 'edit'} onClose={() => setDialog(undefined)} />
+      <DeleteBookDialog
+        book={book}
+        open={dialog === 'delete'}
+        onClose={() => setDialog(undefined)}
+      />
+    </>
   )
 }
 
