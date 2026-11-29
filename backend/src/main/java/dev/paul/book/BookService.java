@@ -214,6 +214,46 @@ public class BookService {
                 "Manuscript file missing for book " + version.getBookId() + " v" + version.getVersionNo()));
     }
 
+    /** Every surviving version, newest first. */
+    @Transactional(readOnly = true)
+    public List<BookVersion> history(long id) {
+        return versions.findByBookIdOrderByVersionNoDesc(find(id).getId());
+    }
+
+    /** The manuscript as it was at {@code versionNo}. */
+    @Transactional(readOnly = true)
+    public Content getContent(long id, int versionNo) {
+        BookVersion version = findVersion(find(id), versionNo);
+        return new Content(version.getVersionNo(), readContent(version), version.getWordCount());
+    }
+
+    /**
+     * Restores the manuscript from an older version as a <em>new</em> REVERT version, so the
+     * revert itself can be undone and no history is lost. Title, description and tags stay as they
+     * are. Like saves, it needs the version the client is looking at, so a revert can't silently
+     * discard work saved from another device.
+     */
+    public Content revert(String username, long id, int versionNo, int baseVersion) {
+        Book book = find(id);
+        BookVersion source = findVersion(book, versionNo);
+        if (baseVersion != book.getCurrentVersion()) {
+            throw new VersionConflictException(book.getCurrentVersion());
+        }
+        if (versionNo == book.getCurrentVersion()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "ALREADY_CURRENT", "That is already the current version");
+        }
+        String content = readContent(source);
+        BookVersion restored = writeContentVersion(book, BookVersion.Kind.REVERT, content, source.getContentSha256(),
+                users.getByUsername(username).getId());
+        return new Content(restored.getVersionNo(), content, restored.getWordCount());
+    }
+
+    private BookVersion findVersion(Book book, int versionNo) {
+        return versions.findByBookIdAndVersionNo(book.getId(), versionNo)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "VERSION_NOT_FOUND",
+                        "Version " + versionNo + " doesn't exist (it may have been cleaned up)"));
+    }
+
     /** Deletes the book, its versions and its files. The caller must send {@value #DELETE_CONFIRMATION}. */
     public void delete(long id, String confirmation) {
         if (confirmation == null || !DELETE_CONFIRMATION.equals(confirmation.strip().toLowerCase(Locale.ROOT))) {

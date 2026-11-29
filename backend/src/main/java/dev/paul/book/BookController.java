@@ -7,10 +7,8 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
-import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -97,8 +95,6 @@ public class BookController {
 
     public record SaveContentResponse(int version, int wordCount) {}
 
-    public record ConflictResponse(String code, String message, int currentVersion) {}
-
     @GetMapping("/{id}/content")
     public ContentResponse content(@PathVariable long id) {
         BookService.Content content = books.getContent(id);
@@ -111,12 +107,6 @@ public class BookController {
         BookVersion.Kind kind = Boolean.TRUE.equals(body.autosave()) ? BookVersion.Kind.AUTOSAVE : BookVersion.Kind.MANUAL;
         BookService.Content saved = books.saveContent(auth.getName(), id, body.baseVersion(), body.content(), kind);
         return new SaveContentResponse(saved.version(), saved.wordCount());
-    }
-
-    @ExceptionHandler(VersionConflictException.class)
-    ResponseEntity<ConflictResponse> conflict(VersionConflictException e) {
-        return ResponseEntity.status(HttpStatus.CONFLICT)
-                .body(new ConflictResponse(e.getCode(), e.getMessage(), e.getCurrentVersion()));
     }
 
     /** Permanently deletes a book. The body must be {@code {"confirm": "delete me"}}. */
