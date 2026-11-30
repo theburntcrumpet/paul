@@ -1,6 +1,6 @@
 # Paul – Implementation Plan
 
-Status: **M0–M2 merged; M3 (editor, autosave, versions) in progress.** Open questions are listed at the end.
+Status: **M0–M3 merged; M4 (spelling & grammar) in review.** Open questions are listed at the end.
 
 ---
 
