@@ -1,6 +1,6 @@
 # Paul – Implementation Plan
 
-Status: **M0 and M1 merged; M2 (books) in review.** Open questions are listed at the end.
+Status: **M0–M2 merged; M3 (editor, autosave, versions) in progress.** Open questions are listed at the end.
 
 ---
 
@@ -92,7 +92,7 @@ books/{bookId}/exports/{timestamp}/…   (temporary, cleaned up)
 - Creating a book writes version 1 (empty or template manuscript).
 - A metadata edit creates a new version that **reuses the content file** when the SHA is unchanged. This saves disk, and a reference-counted delete only removes the file when no version points at it.
 - Autosave runs every N seconds (default 30) after the last keystroke, plus on tab blur or unload. It **skips the save when content is unchanged**.
-- Retention: after each new version, if `versions_to_keep > 0`, delete the oldest versions beyond the limit. The current version and version 1 are always kept? (open question, see §6).
+- Retention: after each new version, if `versions_to_keep > 0`, delete the oldest versions beyond the limit (decided: just the newest N; version 1 is not special). The current version is never deleted, and a manuscript file is only removed once no remaining version references it.
 - Revert creates a *new* version copied from the old one, so history is never rewritten. The UI shows a diff preview and asks for confirmation.
 
 ---
@@ -177,7 +177,7 @@ Each milestone is a **stack of small PRs** (each roughly 200–400 lines where p
 
 ## 6. Open questions for you
 
-1. **Retention**: when `versions_to_keep = N`, should version 1 also be protected, or is it just the newest N?
+1. ~~**Retention**~~: decided, keep just the newest N (v1 is an empty manuscript, so there's nothing special to protect).
 2. **Notes versioning**: should notes and whiteboards be versioned like the manuscript, or are simple overwrites fine?
 3. **Default author name / pen name**: per user, per book, or both? (It's needed for the export headers.)
 4. **Licence** for the public repo (MIT, Apache-2.0, AGPL, …)?
