@@ -2,10 +2,17 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirro
 import { markdown } from '@codemirror/lang-markdown'
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search'
-import { Annotation, EditorState, Transaction } from '@codemirror/state'
+import {
+  Annotation,
+  Compartment,
+  EditorState,
+  Transaction,
+  type Extension,
+} from '@codemirror/state'
 import { EditorView, keymap, placeholder } from '@codemirror/view'
 import { tags } from '@lezer/highlight'
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
+import { recheck } from './languageCheck'
 
 /** Marks changes made by code (loading another version), which are not the user's edits. */
 const replaced = Annotation.define<boolean>()
@@ -17,6 +24,8 @@ export interface MarkdownEditorHandle {
   /** Moves the cursor to `pos` and scrolls it to the top of the editor. */
   jumpTo(pos: number): void
   focus(): void
+  /** Re-runs spelling and grammar checks (after a language change, say). */
+  recheck(): void
 }
 
 interface MarkdownEditorProps {
@@ -29,6 +38,10 @@ interface MarkdownEditorProps {
   onSave?: () => void
   /** The final text, just before the editor is destroyed (e.g. navigating away). */
   onUnmount?: (text: string) => void
+  /** Extra CodeMirror extensions, fixed at mount (e.g. spelling and grammar checking). */
+  extensions?: Extension
+  /** Use the browser's own spellchecker (off when Paul's checker is on, to avoid double underlines). */
+  browserSpellcheck?: boolean
   ariaLabel?: string
 }
 
@@ -85,7 +98,16 @@ const writerTheme = EditorView.theme({
 
 export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(
   function MarkdownEditor(
-    { initialText, onEdit, onTopLineChange, onSave, onUnmount, ariaLabel },
+    {
+      initialText,
+      onEdit,
+      onTopLineChange,
+      onSave,
+      onUnmount,
+      ariaLabel,
+      extensions,
+      browserSpellcheck = true,
+    },
     ref,
   ) {
     const host = useRef<HTMLDivElement>(null)
@@ -94,7 +116,13 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
     const callbacks = useRef({ onEdit, onTopLineChange, onSave, onUnmount })
     callbacks.current = { onEdit, onTopLineChange, onSave, onUnmount }
     // The editor owns its document after mount; these only seed it.
-    const initial = useRef({ text: initialText, label: ariaLabel ?? 'Manuscript' })
+    const initial = useRef({
+      text: initialText,
+      label: ariaLabel ?? 'Manuscript',
+      extensions: extensions ?? [],
+      spellcheck: browserSpellcheck,
+    })
+    const spellcheckCompartment = useRef(new Compartment())
 
     useEffect(() => {
       if (!host.current) return
@@ -132,8 +160,11 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
             markdown(),
             syntaxHighlighting(writerHighlight),
             EditorView.lineWrapping,
+            spellcheckCompartment.current.of(
+              EditorView.contentAttributes.of({ spellcheck: String(initial.current.spellcheck) }),
+            ),
+            initial.current.extensions,
             EditorView.contentAttributes.of({
-              spellcheck: 'true',
               autocorrect: 'on',
               autocapitalize: 'sentences',
               'aria-label': initial.current.label,
@@ -164,6 +195,14 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       }
     }, [])
 
+    useEffect(() => {
+      view.current?.dispatch({
+        effects: spellcheckCompartment.current.reconfigure(
+          EditorView.contentAttributes.of({ spellcheck: String(browserSpellcheck) }),
+        ),
+      })
+    }, [browserSpellcheck])
+
     useImperativeHandle(ref, () => ({
       getText: () => view.current?.state.doc.toString() ?? '',
       setText: (text: string) => {
@@ -185,6 +224,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         v.focus()
       },
       focus: () => view.current?.focus(),
+      recheck: () => view.current?.dispatch({ effects: recheck.of(null) }),
     }))
 
     return <div ref={host} className="h-full min-h-0" data-testid="markdown-editor" />
