@@ -50,6 +50,10 @@ public class Book {
     @Column(name = "versions_to_keep", nullable = false)
     private int versionsToKeep = KEEP_ALL;
 
+    /** Language for spelling and grammar checks, e.g. en-GB. */
+    @Column(nullable = false, length = 20)
+    private String language = dev.paul.check.Languages.DEFAULT;
+
     @Column(name = "created_by")
     @JdbcTypeCode(SqlTypes.INTEGER)
     private Long createdBy;
@@ -106,6 +110,14 @@ public class Book {
 
     void setVersionsToKeep(int versionsToKeep) {
         this.versionsToKeep = versionsToKeep;
+    }
+
+    public String getLanguage() {
+        return language;
+    }
+
+    void setLanguage(String language) {
+        this.language = language;
     }
 
     public Long getCreatedBy() {

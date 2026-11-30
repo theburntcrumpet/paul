@@ -94,6 +94,31 @@ class CheckControllerTest extends IntegrationTest {
                 .contains("{\"markup\":\"*\"}");
     }
 
+    @Autowired
+    DictionaryService dictionary;
+
+    @Test
+    void misspellingsOfWordsInYourDictionaryAreLeftOut() {
+        languageTool.checkResponse = """
+                {"matches":[
+                  {"message":"Spelling","offset":0,"length":7,"replacements":[],
+                   "rule":{"id":"SPELL","issueType":"misspelling","category":{"name":"Typo"}}},
+                  {"message":"Grammar","offset":8,"length":3,"replacements":[],
+                   "rule":{"id":"GRAMMAR","issueType":"grammar","category":{"name":"Grammar"}}},
+                  {"message":"Spelling","offset":12,"length":5,"replacements":[],
+                   "rule":{"id":"SPELL","issueType":"misspelling","category":{"name":"Typo"}}}]}""";
+        String json = "{\"text\":\"Crumpet was here colld\",\"language\":\"en-GB\"}";
+
+        assertThat(check(json)).hasStatusOk().bodyJson()
+                .hasPathSatisfying("$.matches.length()", n -> n.assertThat().isEqualTo(3));
+
+        dictionary.add(writer, "crumpet");
+
+        assertThat(check(json)).hasStatusOk().bodyJson()
+                .hasPathSatisfying("$.matches[*].message", m -> m.assertThat().asList().containsExactly("Grammar", "Spelling"))
+                .hasPathSatisfying("$.matches[1].offset", o -> o.assertThat().isEqualTo(12));
+    }
+
     @Test
     void blankTextIsNotSentToLanguageTool() {
         assertThat(check("{\"text\":\"  \\n \",\"language\":\"en-GB\"}")).hasStatusOk()

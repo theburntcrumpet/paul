@@ -32,6 +32,7 @@ public class BookController {
             int wordCount,
             int versionsToKeep,
             long versionCount,
+            String language,
             Instant createdAt,
             Instant updatedAt) {}
 
@@ -40,7 +41,7 @@ public class BookController {
         return new BookResponse(book.getId(), book.getTitle(), book.getDescription(),
                 book.getTags().stream().sorted(String.CASE_INSENSITIVE_ORDER).toList(),
                 book.getCurrentVersion(), view.current().getWordCount(), book.getVersionsToKeep(),
-                books.versionCount(book.getId()), book.getCreatedAt(), book.getUpdatedAt());
+                books.versionCount(book.getId()), book.getLanguage(), book.getCreatedAt(), book.getUpdatedAt());
     }
 
     public record CreateBookRequest(@NotNull String title, String description, List<String> tags) {}
@@ -49,7 +50,8 @@ public class BookController {
      * Fields left out (or {@code null}) are unchanged. Title, description and tags are part of the
      * book (a change creates a version); {@code versionsToKeep} is a setting (-1 = all) and does not.
      */
-    public record UpdateBookRequest(String title, String description, List<String> tags, Integer versionsToKeep) {}
+    public record UpdateBookRequest(String title, String description, List<String> tags, Integer versionsToKeep,
+            String language) {}
 
     public record DeleteBookRequest(String confirm) {}
 
@@ -81,6 +83,9 @@ public class BookController {
         BookService.BookView view = books.updateMetadata(auth.getName(), id, body.title(), body.description(), body.tags());
         if (body.versionsToKeep() != null) {
             view = books.setVersionsToKeep(id, body.versionsToKeep());
+        }
+        if (body.language() != null) {
+            view = books.setLanguage(id, body.language());
         }
         return toResponse(view);
     }
