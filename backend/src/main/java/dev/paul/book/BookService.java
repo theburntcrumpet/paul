@@ -134,6 +134,13 @@ public class BookService {
         return new BookView(book, currentVersionOf(book));
     }
 
+    /** Sets the language used for spelling and grammar checks. A setting: no new version. */
+    public BookView setLanguage(long id, String language) {
+        Book book = find(id);
+        book.setLanguage(dev.paul.check.Languages.validate(language));
+        return new BookView(book, currentVersionOf(book));
+    }
+
     @Transactional(readOnly = true)
     public long versionCount(long id) {
         return versions.countByBookId(id);

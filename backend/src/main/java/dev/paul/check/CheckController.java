@@ -2,14 +2,16 @@ package dev.paul.check;
 
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
-import java.util.regex.Pattern;
+import java.util.Set;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 
 import dev.paul.web.ApiException;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -22,7 +24,6 @@ import org.springframework.web.bind.annotation.RestController;
 public class CheckController {
 
     static final int MAX_REPLACEMENTS = 5;
-    static final Pattern LANGUAGE = Pattern.compile("^(auto|[a-z]{2,3}(-[A-Za-z0-9]{2,8})*)$");
 
     public record CheckRequest(@NotNull String text, @NotNull String language) {}
 
@@ -39,10 +40,13 @@ public class CheckController {
 
     private final LanguageToolClient languageTool;
     private final LanguageToolProperties properties;
+    private final DictionaryService dictionary;
 
-    public CheckController(LanguageToolClient languageTool, LanguageToolProperties properties) {
+    public CheckController(LanguageToolClient languageTool, LanguageToolProperties properties,
+            DictionaryService dictionary) {
         this.languageTool = languageTool;
         this.properties = properties;
+        this.dictionary = dictionary;
     }
 
     @GetMapping("/status")
@@ -57,11 +61,10 @@ public class CheckController {
                 .toList();
     }
 
+    /** Checks text; misspellings of words in the writer's personal dictionary are left out. */
     @PostMapping
-    public CheckResponse check(@Valid @RequestBody CheckRequest body) {
-        if (!LANGUAGE.matcher(body.language()).matches()) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_LANGUAGE", "Unknown language code");
-        }
+    public CheckResponse check(@Valid @RequestBody CheckRequest body, Authentication auth) {
+        Languages.validate(body.language());
         if (body.text().length() > properties.maxChars()) {
             throw new ApiException(HttpStatus.CONTENT_TOO_LARGE, "TEXT_TOO_LARGE",
                     "Check at most " + properties.maxChars() + " characters at a time");
@@ -72,7 +75,22 @@ public class CheckController {
         List<Issue> issues = languageTool.check(body.text(), body.language()).stream()
                 .map(CheckController::toIssue)
                 .toList();
+        if (issues.stream().anyMatch(i -> "misspelling".equals(i.issueType()))) {
+            Set<String> ownWords = dictionary.lookup(auth.getName());
+            issues = issues.stream().filter(issue -> !isOwnWord(issue, body.text(), ownWords)).toList();
+        }
         return new CheckResponse(issues);
+    }
+
+    private static boolean isOwnWord(Issue issue, String text, Set<String> ownWords) {
+        if (!"misspelling".equals(issue.issueType()) || ownWords.isEmpty()) {
+            return false;
+        }
+        int end = issue.offset() + issue.length();
+        if (issue.offset() < 0 || end > text.length()) {
+            return false;
+        }
+        return ownWords.contains(text.substring(issue.offset(), end).toLowerCase(Locale.ROOT));
     }
 
     private static Issue toIssue(LanguageToolClient.LtMatch m) {
