@@ -34,6 +34,13 @@ cd frontend && npm install && npm run dev
 podman-compose -f deploy/compose.yaml up --build
 ```
 
+### Spelling and grammar
+
+The compose stack runs [LanguageTool](https://languagetool.org) (`erikvl87/languagetool`) next
+to Paul. It isn't published on a host port; Paul talks to it at `PAUL_LANGUAGETOOL_URL`. It uses
+up to `LANGUAGETOOL_MAX_MEMORY` (default `1g`) of RAM. Leave `PAUL_LANGUAGETOOL_URL` unset to run
+without it; the editor then falls back to the browser's own spellchecker.
+
 ### Tests
 
 ```bash
