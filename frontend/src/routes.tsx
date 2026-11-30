@@ -18,6 +18,11 @@ export const routes: RouteObject[] = [
         element: <AppShell />,
         children: [
           { index: true, element: <LibraryPage /> },
+          {
+            path: 'books/:bookId',
+            // CodeMirror is large; only load it when a book is opened.
+            lazy: () => import('./pages/EditorPage').then((m) => ({ Component: m.EditorPage })),
+          },
           { path: 'settings', element: <SettingsPage /> },
           { path: 'settings/users', element: <UsersPage /> },
           { path: '*', element: <NotFoundPage /> },

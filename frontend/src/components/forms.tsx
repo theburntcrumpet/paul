@@ -33,6 +33,8 @@ export function Field({ label, error, ...input }: FieldProps) {
 export function Button({
   children,
   variant = 'primary',
+  className = '',
+  type = 'button',
   ...props
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' }) {
   const styles =
@@ -41,7 +43,8 @@ export function Button({
       : 'border border-line hover:bg-line/60'
   return (
     <button
-      className={`min-h-11 rounded-md px-4 text-sm font-medium transition disabled:opacity-50 ${styles}`}
+      type={type}
+      className={`min-h-11 rounded-md px-4 text-sm font-medium transition disabled:opacity-50 ${styles} ${className}`}
       {...props}
     >
       {children}

@@ -7,6 +7,26 @@ export const BOOK: Book = {
   tags: ['comedy', 'Christmas'],
   currentVersion: 3,
   wordCount: 31250,
+  versionsToKeep: -1,
+  versionCount: 3,
   createdAt: '2026-11-01T10:00:00Z',
   updatedAt: new Date(Date.now() - 2 * 3600 * 1000).toISOString(),
 }
+
+export const MANUSCRIPT = [
+  '# Chapter 1 – 23rd December',
+  '',
+  'Snow had settled on the village.',
+  '',
+  '* * *',
+  '',
+  'Later that night.',
+  '',
+  '# Chapter 2 – 24th December',
+  '',
+  'Christmas Eve.',
+  '',
+  '## Three Years Later',
+  '',
+  'Everything had changed.',
+].join('\n')

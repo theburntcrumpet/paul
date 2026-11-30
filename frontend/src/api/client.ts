@@ -109,6 +109,9 @@ export interface Book {
   tags: string[]
   currentVersion: number
   wordCount: number
+  /** -1 keeps every version. */
+  versionsToKeep: number
+  versionCount: number
   createdAt: string
   updatedAt: string
 }
@@ -120,6 +123,33 @@ export interface BookInput {
 }
 
 export const DELETE_CONFIRMATION = 'delete me'
+
+export interface Manuscript {
+  version: number
+  content: string
+  wordCount: number
+}
+
+export interface SaveResult {
+  version: number
+  wordCount: number
+}
+
+export interface BookVersionSummary {
+  version: number
+  kind: 'CREATE' | 'METADATA' | 'AUTOSAVE' | 'MANUAL' | 'REVERT'
+  title: string
+  wordCount: number
+  createdAt: string
+  createdBy: string | null
+}
+
+/** True when a save/revert was refused because the book moved on (another device saved). */
+export function isVersionConflict(
+  e: unknown,
+): e is ApiError & { body: { currentVersion: number } } {
+  return e instanceof ApiError && e.status === 409 && e.code === 'VERSION_CONFLICT'
+}
 
 export const api = {
   health: () => apiFetch<Health>('/api/health'),
@@ -150,6 +180,24 @@ export const api = {
       apiFetch<Book>(`/api/books/${id}`, { method: 'PATCH', json: changes }),
     delete: (id: number, confirm: string) =>
       apiFetch<void>(`/api/books/${id}`, { method: 'DELETE', json: { confirm } }),
+    content: (id: number) => apiFetch<Manuscript>(`/api/books/${id}/content`),
+    saveContent: (id: number, baseVersion: number, content: string, autosave = false) =>
+      apiFetch<SaveResult>(`/api/books/${id}/content`, {
+        method: 'PUT',
+        json: { baseVersion, content, autosave },
+      }),
+    setVersionsToKeep: (id: number, versionsToKeep: number) =>
+      apiFetch<Book>(`/api/books/${id}`, { method: 'PATCH', json: { versionsToKeep } }),
+    versions: (id: number) => apiFetch<BookVersionSummary[]>(`/api/books/${id}/versions`),
+    versionContent: (id: number, version: number) =>
+      apiFetch<Manuscript>(`/api/books/${id}/versions/${version}/content`),
+    revert: (id: number, version: number, baseVersion: number) =>
+      apiFetch<SaveResult>(`/api/books/${id}/versions/${version}/revert`, {
+        method: 'POST',
+        json: { baseVersion },
+      }),
+    downloadUrl: (id: number, version?: number) =>
+      `/api/books/${id}/download${version === undefined ? '' : `?version=${version}`}`,
   },
   users: {
     list: () => apiFetch<UserSummary[]>('/api/users'),
