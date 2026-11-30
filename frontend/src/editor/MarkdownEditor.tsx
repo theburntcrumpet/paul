@@ -2,14 +2,17 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirro
 import { markdown } from '@codemirror/lang-markdown'
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search'
-import { EditorState, Transaction } from '@codemirror/state'
+import { Annotation, EditorState, Transaction } from '@codemirror/state'
 import { EditorView, keymap, placeholder } from '@codemirror/view'
 import { tags } from '@lezer/highlight'
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
 
+/** Marks changes made by code (loading another version), which are not the user's edits. */
+const replaced = Annotation.define<boolean>()
+
 export interface MarkdownEditorHandle {
   getText(): string
-  /** Replaces the whole document (e.g. after loading a newer version). Not undoable. */
+  /** Replaces the whole document (e.g. after loading a newer version). Not undoable, and not reported as an edit. */
   setText(text: string): void
   /** Moves the cursor to `pos` and scrolls it to the top of the editor. */
   jumpTo(pos: number): void
@@ -24,6 +27,8 @@ interface MarkdownEditorProps {
   onTopLineChange?: (line: number) => void
   /** Ctrl/Cmd+S. */
   onSave?: () => void
+  /** The final text, just before the editor is destroyed (e.g. navigating away). */
+  onUnmount?: (text: string) => void
   ariaLabel?: string
 }
 
@@ -79,12 +84,15 @@ const writerTheme = EditorView.theme({
 })
 
 export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(
-  function MarkdownEditor({ initialText, onEdit, onTopLineChange, onSave, ariaLabel }, ref) {
+  function MarkdownEditor(
+    { initialText, onEdit, onTopLineChange, onSave, onUnmount, ariaLabel },
+    ref,
+  ) {
     const host = useRef<HTMLDivElement>(null)
     const view = useRef<EditorView>(null)
     // Keep the latest callbacks without recreating the editor.
-    const callbacks = useRef({ onEdit, onTopLineChange, onSave })
-    callbacks.current = { onEdit, onTopLineChange, onSave }
+    const callbacks = useRef({ onEdit, onTopLineChange, onSave, onUnmount })
+    callbacks.current = { onEdit, onTopLineChange, onSave, onUnmount }
     // The editor owns its document after mount; these only seed it.
     const initial = useRef({ text: initialText, label: ariaLabel ?? 'Manuscript' })
 
@@ -134,7 +142,8 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
             placeholder('Start writing… Use “# Chapter 1 – …” for chapters.'),
             writerTheme,
             EditorView.updateListener.of((update) => {
-              if (update.docChanged) callbacks.current.onEdit?.()
+              const byUser = !update.transactions.some((tr) => tr.annotation(replaced))
+              if (update.docChanged && byUser) callbacks.current.onEdit?.()
               if (update.docChanged || update.selectionSet || update.viewportChanged)
                 reportTopLine(update.view)
             }),
@@ -149,6 +158,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       })
       view.current = editor
       return () => {
+        callbacks.current.onUnmount?.(editor.state.doc.toString())
         editor.destroy()
         view.current = null
       }
@@ -161,7 +171,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         if (!v) return
         v.dispatch({
           changes: { from: 0, to: v.state.doc.length, insert: text },
-          annotations: Transaction.addToHistory.of(false),
+          annotations: [Transaction.addToHistory.of(false), replaced.of(true)],
         })
       },
       jumpTo: (pos: number) => {

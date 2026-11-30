@@ -169,7 +169,7 @@ describe('editor', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
 
     expect(
-      await screen.findByRole('status', { name: 'Save status: Couldn’t save' }),
+      await screen.findByRole('status', { name: 'Save status: Couldn’t save – retrying' }),
     ).toHaveAttribute('title', 'Disk full')
   })
 

@@ -22,6 +22,7 @@ export const routes: RouteObject[] = [
             path: 'books/:bookId',
             // CodeMirror is large; only load it when a book is opened.
             lazy: () => import('./pages/EditorPage').then((m) => ({ Component: m.EditorPage })),
+            hydrateFallbackElement: <p className="p-8 text-muted">Opening the book…</p>,
           },
           { path: 'settings', element: <SettingsPage /> },
           { path: 'settings/users', element: <UsersPage /> },

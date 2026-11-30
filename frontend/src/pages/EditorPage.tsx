@@ -1,20 +1,14 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
-import { api, ApiError, isVersionConflict, type Book, type Manuscript } from '../api/client'
+import { api, ApiError, type Book, type Manuscript } from '../api/client'
 import { Dialog } from '../components/Dialog'
 import { Button, FormError } from '../components/forms'
 import { ChapterOutline } from '../editor/ChapterOutline'
 import { MarkdownEditor, type MarkdownEditorHandle } from '../editor/MarkdownEditor'
 import { activeEntry, parseOutline, type OutlineEntry } from '../editor/outline'
+import { useManuscriptSync, type SaveState } from '../editor/useManuscriptSync'
 import { wordCount } from '../editor/wordCount'
-
-export type SaveState =
-  | { kind: 'saved' }
-  | { kind: 'dirty' }
-  | { kind: 'saving' }
-  | { kind: 'error'; message: string }
-  | { kind: 'conflict'; currentVersion: number }
 
 const ANALYSE_DELAY_MS = 300
 
@@ -52,11 +46,7 @@ export function EditorPage() {
 }
 
 function Editor({ book, manuscript }: { book: Book; manuscript: Manuscript }) {
-  const queryClient = useQueryClient()
   const editor = useRef<MarkdownEditorHandle>(null)
-  const base = useRef(manuscript.version)
-  const savedText = useRef(manuscript.content)
-  const [state, setState] = useState<SaveState>({ kind: 'saved' })
   const [outline, setOutline] = useState<OutlineEntry[]>(() => parseOutline(manuscript.content))
   const [words, setWords] = useState(() => wordCount(manuscript.content))
   const [topLine, setTopLine] = useState(1)
@@ -64,56 +54,27 @@ function Editor({ book, manuscript }: { book: Book; manuscript: Manuscript }) {
   const analyseTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
 
   const analyse = useCallback(() => {
-    const text = editor.current?.getText() ?? ''
+    const text = editor.current?.getText()
+    if (text === undefined) return
     setOutline(parseOutline(text))
     setWords(wordCount(text))
   }, [])
 
+  const sync = useManuscriptSync({
+    bookId: book.id,
+    title: book.title,
+    initial: manuscript,
+    editor,
+    onReplaced: analyse,
+  })
+
   const onEdit = useCallback(() => {
-    setState((s) => (s.kind === 'saving' || s.kind === 'conflict' ? s : { kind: 'dirty' }))
+    sync.edited()
     clearTimeout(analyseTimer.current)
     analyseTimer.current = setTimeout(analyse, ANALYSE_DELAY_MS)
-  }, [analyse])
+  }, [analyse, sync])
 
   useEffect(() => () => clearTimeout(analyseTimer.current), [])
-
-  const save = useCallback(async () => {
-    const text = editor.current?.getText() ?? ''
-    if (text === savedText.current) {
-      setState({ kind: 'saved' })
-      return
-    }
-    setState({ kind: 'saving' })
-    try {
-      const result = await api.books.saveContent(book.id, base.current, text)
-      base.current = result.version
-      savedText.current = text
-      queryClient.setQueryData<Manuscript>(['manuscript', book.id], {
-        version: result.version,
-        content: text,
-        wordCount: result.wordCount,
-      })
-      void queryClient.invalidateQueries({ queryKey: ['book', book.id] })
-      void queryClient.invalidateQueries({ queryKey: ['books'] })
-      setState(editor.current?.getText() === text ? { kind: 'saved' } : { kind: 'dirty' })
-    } catch (e) {
-      if (isVersionConflict(e)) {
-        setState({ kind: 'conflict', currentVersion: e.body.currentVersion })
-      } else {
-        setState({ kind: 'error', message: e instanceof Error ? e.message : 'Unknown error' })
-      }
-    }
-  }, [book.id, queryClient])
-
-  const loadLatest = useCallback(async () => {
-    const latest = await api.books.content(book.id)
-    base.current = latest.version
-    savedText.current = latest.content
-    editor.current?.setText(latest.content)
-    queryClient.setQueryData(['manuscript', book.id], latest)
-    analyse()
-    setState({ kind: 'saved' })
-  }, [book.id, queryClient, analyse])
 
   const jump = (entry: OutlineEntry) => {
     setChaptersOpen(false)
@@ -121,6 +82,7 @@ function Editor({ book, manuscript }: { book: Book; manuscript: Manuscript }) {
   }
 
   const active = activeEntry(outline, topLine)
+  const { state } = sync
 
   return (
     <div className="flex h-full flex-col">
@@ -133,7 +95,7 @@ function Editor({ book, manuscript }: { book: Book; manuscript: Manuscript }) {
           ← Library
         </Link>
         <h1 className="min-w-0 flex-1 truncate font-serif text-xl">{book.title}</h1>
-        <span className="text-sm text-muted" aria-live="polite">
+        <span className="text-sm text-muted">
           {new Intl.NumberFormat('en-GB').format(words)} {words === 1 ? 'word' : 'words'}
         </span>
         <SaveStatus state={state} />
@@ -148,26 +110,43 @@ function Editor({ book, manuscript }: { book: Book; manuscript: Manuscript }) {
           >
             Download .md
           </a>
-          <Button onClick={() => void save()} disabled={state.kind === 'saving'}>
+          <Button onClick={() => void sync.saveNow()} disabled={state.kind === 'saving'}>
             Save
           </Button>
         </div>
       </header>
 
       {state.kind === 'conflict' && (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center gap-3 border-b border-amber-500/40 bg-amber-500/10 px-4 py-2 text-sm"
-        >
+        <Banner tone="warning">
           <span>
-            This book was saved on another device (now version {state.currentVersion}). Your changes
-            here haven’t been saved.
+            This book was saved on another device (now version {state.currentVersion}) while you
+            were editing here. Your changes haven’t been saved yet.
           </span>
-          <Button variant="secondary" onClick={() => void loadLatest()}>
+          <Button onClick={() => void sync.keepMine()}>Keep mine</Button>
+          <Button variant="secondary" onClick={() => void sync.loadLatest()}>
             Load latest (discard mine)
           </Button>
-        </div>
+          <Button variant="secondary" onClick={sync.downloadMine}>
+            Download mine
+          </Button>
+        </Banner>
       )}
+      {state.kind === 'stale-draft' && (
+        <Banner tone="warning">
+          <span>
+            You have unsaved changes on this device from version {state.draft.baseVersion}, but the
+            book has been saved elsewhere since (now version {state.currentVersion}).
+          </span>
+          <Button onClick={() => void sync.keepMine()}>Use my unsaved changes</Button>
+          <Button variant="secondary" onClick={() => void sync.discardDraft()}>
+            Discard them
+          </Button>
+          <Button variant="secondary" onClick={sync.downloadMine}>
+            Download them
+          </Button>
+        </Banner>
+      )}
+      {sync.notice && <Banner tone="info">{sync.notice.text}</Banner>}
 
       <div className="flex min-h-0 flex-1">
         <aside
@@ -183,7 +162,8 @@ function Editor({ book, manuscript }: { book: Book; manuscript: Manuscript }) {
             ariaLabel={`Manuscript of ${book.title}`}
             onEdit={onEdit}
             onTopLineChange={setTopLine}
-            onSave={() => void save()}
+            onSave={() => void sync.saveNow()}
+            onUnmount={sync.flushOnUnmount}
           />
         </div>
       </div>
@@ -197,21 +177,43 @@ function Editor({ book, manuscript }: { book: Book; manuscript: Manuscript }) {
   )
 }
 
+function Banner({ tone, children }: { tone: 'warning' | 'info'; children: ReactNode }) {
+  const styles =
+    tone === 'warning'
+      ? 'border-amber-500/40 bg-amber-500/10'
+      : 'border-emerald-600/30 bg-emerald-600/10'
+  return (
+    <div
+      role={tone === 'warning' ? 'alert' : 'status'}
+      className={`flex flex-wrap items-center gap-3 border-b px-4 py-2 text-sm ${styles}`}
+    >
+      {children}
+    </div>
+  )
+}
+
+const LABELS: Record<SaveState['kind'], string> = {
+  saved: 'Saved',
+  dirty: 'Unsaved changes',
+  saving: 'Saving…',
+  offline: 'Offline – kept on this device',
+  error: 'Couldn’t save – retrying',
+  conflict: 'Not saved – changed elsewhere',
+  'stale-draft': 'Unsaved changes from earlier',
+}
+
+const DOTS: Record<SaveState['kind'], string> = {
+  saved: 'bg-emerald-600',
+  dirty: 'bg-amber-500',
+  saving: 'bg-amber-500 animate-pulse',
+  offline: 'bg-red-600',
+  error: 'bg-red-600',
+  conflict: 'bg-red-600',
+  'stale-draft': 'bg-amber-500',
+}
+
 export function SaveStatus({ state }: { state: SaveState }) {
-  const label = {
-    saved: 'Saved',
-    dirty: 'Unsaved changes',
-    saving: 'Saving…',
-    error: 'Couldn’t save',
-    conflict: 'Not saved – changed elsewhere',
-  }[state.kind]
-  const dot = {
-    saved: 'bg-emerald-600',
-    dirty: 'bg-amber-500',
-    saving: 'bg-amber-500 animate-pulse',
-    error: 'bg-red-600',
-    conflict: 'bg-red-600',
-  }[state.kind]
+  const label = LABELS[state.kind]
   return (
     <span
       role="status"
@@ -219,7 +221,7 @@ export function SaveStatus({ state }: { state: SaveState }) {
       title={state.kind === 'error' ? state.message : undefined}
       className="flex items-center gap-2 text-sm text-muted"
     >
-      <span aria-hidden="true" className={`size-2 rounded-full ${dot}`} />
+      <span aria-hidden="true" className={`size-2 rounded-full ${DOTS[state.kind]}`} />
       {label}
     </span>
   )

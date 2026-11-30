@@ -36,6 +36,8 @@ public class BookService {
     /** Roughly 1.5 million words: far beyond any novel, small enough to keep in memory. */
     static final int MAX_CONTENT_CHARS = 10_000_000;
     static final int MAX_VERSIONS_TO_KEEP = 100_000;
+    /** Autosaves within the same window of the clock replace each other (see {@code replacesAutosave}). */
+    static final java.time.Duration AUTOSAVE_WINDOW = java.time.Duration.ofMinutes(10);
 
     private static final Logger log = LoggerFactory.getLogger(BookService.class);
 
@@ -44,14 +46,22 @@ public class BookService {
     private final StorageService storage;
     private final UserService users;
     private final JsonMapper json;
+    private final java.time.Clock clock;
 
+    @org.springframework.beans.factory.annotation.Autowired
     BookService(BookRepository books, BookVersionRepository versions, StorageService storage, UserService users,
             JsonMapper json) {
+        this(books, versions, storage, users, json, java.time.Clock.systemUTC());
+    }
+
+    BookService(BookRepository books, BookVersionRepository versions, StorageService storage, UserService users,
+            JsonMapper json, java.time.Clock clock) {
         this.books = books;
         this.versions = versions;
         this.storage = storage;
         this.users = users;
         this.json = json;
+        this.clock = clock;
     }
 
     /** A book with the details of its current version. */
@@ -194,8 +204,30 @@ public class BookService {
         if (sha.equals(current.getContentSha256())) {
             return new Content(current.getVersionNo(), content, current.getWordCount());
         }
-        BookVersion saved = writeContentVersion(book, kind, content, sha, users.getByUsername(username).getId());
+        Long userId = users.getByUsername(username).getId();
+        boolean coalesce = kind == BookVersion.Kind.AUTOSAVE && replacesAutosave(current, userId);
+        BookVersion saved = writeContentVersion(book, kind, content, sha, userId);
+        if (coalesce) {
+            versions.delete(current);
+            String oldFile = current.getContentPath();
+            runAfterCommit(() -> storage.delete(oldFile));
+        }
         return new Content(saved.getVersionNo(), content, saved.getWordCount());
+    }
+
+    /**
+     * Autosaves are frequent; keeping every one would store a full copy of the manuscript every
+     * few seconds. An autosave replaces the current version when that is also an autosave by the
+     * same person in the same {@link #AUTOSAVE_WINDOW} of the clock, so history keeps roughly one
+     * autosave per window. The new version still gets a new number, so other devices still see
+     * that the book changed. Manual saves, reverts and metadata edits are never replaced.
+     */
+    private boolean replacesAutosave(BookVersion current, Long userId) {
+        if (current.getKind() != BookVersion.Kind.AUTOSAVE || !java.util.Objects.equals(current.getCreatedBy(), userId)) {
+            return false;
+        }
+        long window = AUTOSAVE_WINDOW.toMillis();
+        return current.getCreatedAt().toEpochMilli() / window == clock.millis() / window;
     }
 
     /** Creates a new version of {@code book} whose manuscript is {@code content}. */

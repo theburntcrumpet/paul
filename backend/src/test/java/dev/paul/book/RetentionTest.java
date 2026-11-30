@@ -51,7 +51,7 @@ class RetentionTest extends IntegrationTest {
 
     private int saveContent(String content) {
         int base = books.get(bookId).book().getCurrentVersion();
-        return books.saveContent(author, bookId, base, content, BookVersion.Kind.AUTOSAVE).version();
+        return books.saveContent(author, bookId, base, content, BookVersion.Kind.MANUAL).version();
     }
 
     private List<Integer> versionNumbers() {
