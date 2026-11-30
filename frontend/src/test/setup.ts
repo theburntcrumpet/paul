@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto'
 import '@testing-library/jest-dom'
+import { configure } from '@testing-library/react'
 import { clear } from 'idb-keyval'
 
 // CodeMirror measures text with Range geometry, which jsdom doesn't implement.
@@ -27,3 +28,8 @@ document.elementFromPoint ??= () => null
 beforeEach(async () => {
   await clear()
 })
+
+// The editor route lazy-loads CodeMirror; on a cold CI runner the first load can take well over
+// Testing Library's default 1s, so findBy*/waitFor get more time (they still finish as soon as
+// the element appears).
+configure({ asyncUtilTimeout: 5_000 })

@@ -11,8 +11,20 @@ services:
       dockerfile: deploy/Containerfile
     ports:
       - "${PAUL_PORT:-8080}:8080"
+    environment:
+      PAUL_LANGUAGETOOL_URL: http://languagetool:8010
     volumes:
       - paul-data:/data
+    depends_on:
+      - languagetool
+    restart: unless-stopped
+
+  # Spelling and grammar checking. Only Paul talks to it; it isn't published on a host port.
+  languagetool:
+    image: docker.io/erikvl87/languagetool:6.8
+    environment:
+      Java_Xms: 256m
+      Java_Xmx: ${LANGUAGETOOL_MAX_MEMORY:-1g}
     restart: unless-stopped
 
 volumes:
