@@ -5,9 +5,11 @@ import { api, ApiError, type Book, type Manuscript } from '../api/client'
 import { Dialog } from '../components/Dialog'
 import { Button, FormError } from '../components/forms'
 import { ChapterOutline } from '../editor/ChapterOutline'
+import { CheckControls } from '../editor/CheckControls'
 import { HistoryPanel } from '../editor/HistoryPanel'
 import { MarkdownEditor, type MarkdownEditorHandle } from '../editor/MarkdownEditor'
 import { activeEntry, parseOutline, type OutlineEntry } from '../editor/outline'
+import { useLanguageChecking } from '../editor/useLanguageChecking'
 import { useManuscriptSync, type SaveState } from '../editor/useManuscriptSync'
 import { wordCount } from '../editor/wordCount'
 
@@ -70,6 +72,8 @@ function Editor({ book, manuscript }: { book: Book; manuscript: Manuscript }) {
     onReplaced: analyse,
   })
 
+  const checking = useLanguageChecking(book, editor)
+
   const onEdit = useCallback(() => {
     sync.edited()
     clearTimeout(analyseTimer.current)
@@ -121,6 +125,18 @@ function Editor({ book, manuscript }: { book: Book; manuscript: Manuscript }) {
         </div>
       </header>
 
+      <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-1">
+        <CheckControls
+          available={checking.available}
+          switchedOn={checking.switchedOn}
+          status={checking.status}
+          language={checking.language}
+          languages={checking.languages}
+          onToggle={checking.setEnabled}
+          onLanguage={checking.setLanguage}
+        />
+      </div>
+
       {state.kind === 'conflict' && (
         <Banner tone="warning">
           <span>
@@ -169,6 +185,8 @@ function Editor({ book, manuscript }: { book: Book; manuscript: Manuscript }) {
             onTopLineChange={setTopLine}
             onSave={() => void sync.saveNow()}
             onUnmount={sync.flushOnUnmount}
+            extensions={checking.extension}
+            browserSpellcheck={!checking.active}
           />
         </div>
       </div>

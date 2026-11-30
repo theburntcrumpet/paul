@@ -112,6 +112,8 @@ export interface Book {
   /** -1 keeps every version. */
   versionsToKeep: number
   versionCount: number
+  /** Language for spelling and grammar checks, e.g. en-GB. */
+  language: string
   createdAt: string
   updatedAt: string
 }
@@ -142,6 +144,25 @@ export interface BookVersionSummary {
   wordCount: number
   createdAt: string
   createdBy: string | null
+}
+
+/** A spelling, grammar or style issue found by LanguageTool; offsets refer to the checked text. */
+export interface CheckIssue {
+  offset: number
+  length: number
+  message: string
+  shortMessage: string | null
+  replacements: string[]
+  ruleId: string | null
+  category: string | null
+  /** e.g. misspelling, grammar, style, typographical */
+  issueType: string | null
+}
+
+export interface CheckLanguage {
+  name: string
+  code: string
+  longCode: string
 }
 
 /** True when a save/revert was refused because the book moved on (another device saved). */
@@ -186,6 +207,8 @@ export const api = {
         method: 'PUT',
         json: { baseVersion, content, autosave },
       }),
+    setLanguage: (id: number, language: string) =>
+      apiFetch<Book>(`/api/books/${id}`, { method: 'PATCH', json: { language } }),
     setVersionsToKeep: (id: number, versionsToKeep: number) =>
       apiFetch<Book>(`/api/books/${id}`, { method: 'PATCH', json: { versionsToKeep } }),
     versions: (id: number) => apiFetch<BookVersionSummary[]>(`/api/books/${id}/versions`),
@@ -198,6 +221,23 @@ export const api = {
       }),
     downloadUrl: (id: number, version?: number) =>
       `/api/books/${id}/download${version === undefined ? '' : `?version=${version}`}`,
+  },
+  check: {
+    status: () => apiFetch<{ enabled: boolean }>('/api/check/status'),
+    languages: () => apiFetch<CheckLanguage[]>('/api/check/languages'),
+    text: (text: string, language: string, signal?: AbortSignal) =>
+      apiFetch<{ matches: CheckIssue[] }>('/api/check', {
+        method: 'POST',
+        json: { text, language },
+        signal,
+      }),
+  },
+  dictionary: {
+    list: () => apiFetch<string[]>('/api/dictionary'),
+    add: (word: string) =>
+      apiFetch<{ word: string }>('/api/dictionary', { method: 'POST', json: { word } }),
+    remove: (word: string) =>
+      apiFetch<void>(`/api/dictionary/${encodeURIComponent(word)}`, { method: 'DELETE' }),
   },
   users: {
     list: () => apiFetch<UserSummary[]>('/api/users'),

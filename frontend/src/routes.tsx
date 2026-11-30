@@ -2,6 +2,7 @@ import type { RouteObject } from 'react-router'
 import { RequireAuth } from './auth/RequireAuth'
 import { AppShell } from './components/AppShell'
 import { ChangePasswordPage } from './pages/ChangePasswordPage'
+import { DictionaryPage } from './pages/DictionaryPage'
 import { LibraryPage } from './pages/LibraryPage'
 import { LoginPage } from './pages/LoginPage'
 import { NotFoundPage } from './pages/NotFoundPage'
@@ -26,6 +27,7 @@ export const routes: RouteObject[] = [
           },
           { path: 'settings', element: <SettingsPage /> },
           { path: 'settings/users', element: <UsersPage /> },
+          { path: 'settings/dictionary', element: <DictionaryPage /> },
           { path: '*', element: <NotFoundPage /> },
         ],
       },

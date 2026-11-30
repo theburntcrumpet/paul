@@ -42,6 +42,17 @@ export function SettingsPage() {
           →
         </span>
       </Link>
+
+      <h2 className="mt-8 text-sm font-medium tracking-wide text-muted uppercase">Writing</h2>
+      <Link
+        to="/settings/dictionary"
+        className="mt-3 flex min-h-14 items-center justify-between rounded-lg border border-line p-4 hover:bg-line/40"
+      >
+        <span>My dictionary</span>
+        <span aria-hidden="true" className="text-muted">
+          →
+        </span>
+      </Link>
     </section>
   )
 }

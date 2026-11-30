@@ -9,6 +9,7 @@ export const BOOK: Book = {
   wordCount: 31250,
   versionsToKeep: -1,
   versionCount: 3,
+  language: 'en-GB',
   createdAt: '2026-11-01T10:00:00Z',
   updatedAt: new Date(Date.now() - 2 * 3600 * 1000).toISOString(),
 }
