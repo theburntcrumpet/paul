@@ -1,15 +1,18 @@
 import { useQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
-import { api, ApiError, type Book, type Manuscript } from '../api/client'
+import { api, ApiError, type Book, type Character, type Manuscript } from '../api/client'
 import { Dialog } from '../components/Dialog'
 import { Button, FormError } from '../components/forms'
+import { CharacterCard } from '../characters/CharacterCard'
 import { CharactersPanel } from '../characters/CharactersPanel'
+import { castKey } from '../characters/useCast'
 import { ChapterOutline } from '../editor/ChapterOutline'
 import { CheckControls } from '../editor/CheckControls'
 import { HistoryPanel } from '../editor/HistoryPanel'
 import { MarkdownEditor, type MarkdownEditorHandle } from '../editor/MarkdownEditor'
 import { activeEntry, parseOutline, type OutlineEntry } from '../editor/outline'
+import { characterMentions } from '../editor/mentions'
 import { useLanguageChecking } from '../editor/useLanguageChecking'
 import { useManuscriptSync, type SaveState } from '../editor/useManuscriptSync'
 import { wordCount } from '../editor/wordCount'
@@ -58,8 +61,30 @@ function Editor({ book, manuscript }: { book: Book; manuscript: Manuscript }) {
   const [historyOpen, setHistoryOpen] = useState(false)
   const [params, setParams] = useSearchParams()
   const tab: Tab = params.get('tab') === 'characters' ? 'characters' : 'manuscript'
-  const showTab = (next: Tab) =>
-    setParams(next === 'manuscript' ? {} : { tab: next }, { replace: true })
+  const showTab = (next: Tab, characterId?: number) =>
+    setParams(
+      next === 'manuscript'
+        ? {}
+        : { tab: next, ...(characterId ? { character: String(characterId) } : {}) },
+      { replace: true },
+    )
+  const linkedCharacter = Number(params.get('character')) || undefined
+
+  // Character mentions: underline names in the manuscript; clicking one opens a card.
+  const cast = useQuery({ queryKey: castKey(book.id), queryFn: () => api.characters.cast(book.id) })
+  const [openCharacterId, setOpenCharacterId] = useState<number>()
+  const castCharacters = useRef<Character[]>([])
+  useEffect(() => {
+    castCharacters.current = cast.data?.characters ?? []
+    editor.current?.refreshMentions()
+  }, [cast.data])
+  // The extension only reads castCharacters.current when it runs, never during render.
+  // oxlint-disable-next-line react/refs
+  const [mentions] = useState(() =>
+    characterMentions({ characters: castCharacters, onOpen: setOpenCharacterId }),
+  )
+  const openCharacter = cast.data?.characters.find((c) => c.id === openCharacterId)
+  const wide = useMediaQuery('(min-width: 1024px)')
   const analyseTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
 
   const analyse = useCallback(() => {
@@ -198,11 +223,42 @@ function Editor({ book, manuscript }: { book: Book; manuscript: Manuscript }) {
             onTopLineChange={setTopLine}
             onSave={() => void sync.saveNow()}
             onUnmount={sync.flushOnUnmount}
-            extensions={checking.extension}
+            extensions={[checking.extension, mentions]}
             browserSpellcheck={!checking.active}
           />
         </div>
+        {wide && openCharacter && cast.data && (
+          <aside
+            aria-label="Character"
+            className="w-80 shrink-0 overflow-y-auto border-l border-line p-4"
+          >
+            <CharacterCard
+              character={openCharacter}
+              cast={cast.data}
+              onOpen={setOpenCharacterId}
+              onClose={() => setOpenCharacterId(undefined)}
+              onEdit={() => {
+                setOpenCharacterId(undefined)
+                showTab('characters', openCharacter.id)
+              }}
+            />
+          </aside>
+        )}
       </div>
+      {!wide && openCharacter && cast.data && (
+        <Dialog open title={openCharacter.name} onClose={() => setOpenCharacterId(undefined)}>
+          <CharacterCard
+            character={openCharacter}
+            cast={cast.data}
+            onOpen={setOpenCharacterId}
+            onClose={() => setOpenCharacterId(undefined)}
+            onEdit={() => {
+              setOpenCharacterId(undefined)
+              showTab('characters', openCharacter.id)
+            }}
+          />
+        </Dialog>
+      )}
       {tab === 'characters' && (
         <div
           id="tab-characters"
@@ -210,7 +266,7 @@ function Editor({ book, manuscript }: { book: Book; manuscript: Manuscript }) {
           aria-labelledby="tab-characters-button"
           className="min-h-0 flex-1"
         >
-          <CharactersPanel bookId={book.id} />
+          <CharactersPanel bookId={book.id} initialSelectedId={linkedCharacter} />
         </div>
       )}
 
@@ -230,6 +286,21 @@ function Editor({ book, manuscript }: { book: Book; manuscript: Manuscript }) {
       </Dialog>
     </div>
   )
+}
+
+/** Tracks a CSS media query (false where matchMedia isn't available). */
+function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState(() =>
+    typeof window.matchMedia === 'function' ? window.matchMedia(query).matches : false,
+  )
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return
+    const list = window.matchMedia(query)
+    const onChange = () => setMatches(list.matches)
+    list.addEventListener('change', onChange)
+    return () => list.removeEventListener('change', onChange)
+  }, [query])
+  return matches
 }
 
 type Tab = 'manuscript' | 'characters'

@@ -13,6 +13,7 @@ import { EditorView, keymap, placeholder } from '@codemirror/view'
 import { tags } from '@lezer/highlight'
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
 import { recheck } from './languageCheck'
+import { mentionsChanged } from './mentions'
 
 /** Marks changes made by code (loading another version), which are not the user's edits. */
 const replaced = Annotation.define<boolean>()
@@ -26,6 +27,8 @@ export interface MarkdownEditorHandle {
   focus(): void
   /** Re-runs spelling and grammar checks (after a language change, say). */
   recheck(): void
+  /** Re-finds character mentions (after the cast changes). */
+  refreshMentions(): void
 }
 
 interface MarkdownEditorProps {
@@ -225,6 +228,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       },
       focus: () => view.current?.focus(),
       recheck: () => view.current?.dispatch({ effects: recheck.of(null) }),
+      refreshMentions: () => view.current?.dispatch({ effects: mentionsChanged.of(null) }),
     }))
 
     return <div ref={host} className="h-full min-h-0" data-testid="markdown-editor" />
