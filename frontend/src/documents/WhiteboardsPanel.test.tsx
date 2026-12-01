@@ -62,7 +62,14 @@ const tick = (ms: number) => act(() => jest.advanceTimersByTimeAsync(ms))
 beforeAll(async () => {
   await Promise.all([import('../pages/EditorPage'), import('./WhiteboardEditor')])
 }, 60_000)
-beforeEach(() => jest.useFakeTimers({ advanceTimers: true }))
+// Only fake the clock. With the microtask queues faked too, the lazy editor's import can resolve
+// into a queue that isn't flushed, leaving the page on "Opening the whiteboard…" (seen on Linux).
+beforeEach(() =>
+  jest.useFakeTimers({
+    advanceTimers: true,
+    doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'],
+  }),
+)
 afterEach(() => jest.useRealTimers())
 
 describe('whiteboards tab', () => {

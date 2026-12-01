@@ -14,6 +14,12 @@ function openBook(routes: Parameters<typeof mockApi>[0] = {}) {
   })
 }
 
+// The editor page is lazy-loaded; import it once up front so the first test doesn't pay for the
+// cold load, which can exceed the 5 s wait on slower CI runners.
+beforeAll(async () => {
+  await import('./EditorPage')
+}, 60_000)
+
 describe('editor', () => {
   it('opens a book from the library', async () => {
     openBook({ 'GET /api/books': () => jsonResponse([BOOK]) })
