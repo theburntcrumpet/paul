@@ -57,10 +57,11 @@ function server(initial: BookDocument[] = []) {
 
 const tick = (ms: number) => act(() => jest.advanceTimersByTimeAsync(ms))
 
-// The editor is lazy-loaded; import it once up front so no single test pays for the cold load.
+// The editor page and whiteboard editor are lazy-loaded; import them once up front so no single
+// test pays for the cold load (slow on CI runners).
 beforeAll(async () => {
-  await import('./WhiteboardEditor')
-})
+  await Promise.all([import('../pages/EditorPage'), import('./WhiteboardEditor')])
+}, 60_000)
 beforeEach(() => jest.useFakeTimers({ advanceTimers: true }))
 afterEach(() => jest.useRealTimers())
 
