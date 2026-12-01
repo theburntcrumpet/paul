@@ -10,10 +10,17 @@ const RelationshipGraph = lazy(() =>
 )
 
 /** The Characters tab: who's in the book and how they're related. */
-export function CharactersPanel({ bookId }: { bookId: number }) {
+export function CharactersPanel({
+  bookId,
+  initialSelectedId,
+}: {
+  bookId: number
+  /** Open this character straight away (e.g. from a mention in the manuscript). */
+  initialSelectedId?: number
+}) {
   const actions = useCast(bookId)
   const { cast } = actions
-  const [selectedId, setSelectedId] = useState<number>()
+  const [selectedId, setSelectedId] = useState<number | undefined>(initialSelectedId)
   const [filter, setFilter] = useState('')
   const [newName, setNewName] = useState('')
   const [view, setView] = useState<'list' | 'graph'>('list')
