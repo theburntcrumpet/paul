@@ -209,6 +209,33 @@ export interface Cast {
   layout: Record<string, Position>
 }
 
+/** 'notes' or 'whiteboards': both are titled documents belonging to a book. */
+export type DocumentKind = 'notes' | 'whiteboards'
+
+export interface DocumentSummary {
+  id: number
+  title: string
+  revision: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface BookDocument {
+  id: number
+  title: string
+  revision: number
+  /** Markdown for notes; Excalidraw scene JSON for whiteboards. */
+  content: string
+  updatedAt: string
+}
+
+/** True when a note/whiteboard save was refused because another device saved first. */
+export function isRevisionConflict(
+  e: unknown,
+): e is ApiError & { body: { currentRevision: number } } {
+  return e instanceof ApiError && e.status === 409 && e.code === 'REVISION_CONFLICT'
+}
+
 /** True when a save/revert was refused because the book moved on (another device saved). */
 export function isVersionConflict(
   e: unknown,
@@ -289,6 +316,30 @@ export const api = {
         method: 'PUT',
         json: { positions },
       }),
+  },
+  documents: {
+    list: (bookId: number, kind: DocumentKind) =>
+      apiFetch<DocumentSummary[]>(`/api/books/${bookId}/${kind}`),
+    get: (bookId: number, kind: DocumentKind, id: number) =>
+      apiFetch<BookDocument>(`/api/books/${bookId}/${kind}/${id}`),
+    create: (bookId: number, kind: DocumentKind, title?: string, content?: string) =>
+      apiFetch<BookDocument>(`/api/books/${bookId}/${kind}`, {
+        method: 'POST',
+        json: { title, content },
+      }),
+    save: (
+      bookId: number,
+      kind: DocumentKind,
+      id: number,
+      baseRevision: number,
+      changes: { title?: string; content?: string },
+    ) =>
+      apiFetch<BookDocument>(`/api/books/${bookId}/${kind}/${id}`, {
+        method: 'PUT',
+        json: { baseRevision, ...changes },
+      }),
+    delete: (bookId: number, kind: DocumentKind, id: number) =>
+      apiFetch<void>(`/api/books/${bookId}/${kind}/${id}`, { method: 'DELETE' }),
   },
   check: {
     status: () => apiFetch<{ enabled: boolean }>('/api/check/status'),
