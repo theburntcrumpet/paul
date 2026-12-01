@@ -7,6 +7,8 @@ export default {
     '^.+\\.(t|j)sx?$': ['@swc/jest', { jsc: { transform: { react: { runtime: 'automatic' } } } }],
   },
   moduleNameMapper: {
+    // Excalidraw's canvas can't run in jsdom; tests use a small stand-in.
+    '^@excalidraw/excalidraw$': '<rootDir>/src/test/excalidrawStub.tsx',
     '\\.(css)$': 'identity-obj-proxy',
     '\\.(svg|png|jpg|jpeg|gif|webp)$': '<rootDir>/src/test/fileStub.ts',
   },

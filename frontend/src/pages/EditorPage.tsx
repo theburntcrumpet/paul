@@ -7,6 +7,7 @@ import { Button, FormError } from '../components/forms'
 import { CharacterCard } from '../characters/CharacterCard'
 import { CharactersPanel } from '../characters/CharactersPanel'
 import { NotesPanel } from '../documents/NotesPanel'
+import { WhiteboardsPanel } from '../documents/WhiteboardsPanel'
 import { castKey } from '../characters/useCast'
 import { ChapterOutline } from '../editor/ChapterOutline'
 import { CheckControls } from '../editor/CheckControls'
@@ -262,6 +263,16 @@ function Editor({ book, manuscript }: { book: Book; manuscript: Manuscript }) {
           />
         </Dialog>
       )}
+      {tab === 'whiteboards' && (
+        <div
+          id="tab-whiteboards"
+          role="tabpanel"
+          aria-labelledby="tab-whiteboards-button"
+          className="min-h-0 flex-1"
+        >
+          <WhiteboardsPanel bookId={book.id} />
+        </div>
+      )}
       {tab === 'notes' && (
         <div
           id="tab-notes"
@@ -316,12 +327,13 @@ function useMediaQuery(query: string): boolean {
   return matches
 }
 
-type Tab = 'manuscript' | 'characters' | 'notes'
+type Tab = 'manuscript' | 'characters' | 'notes' | 'whiteboards'
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'manuscript', label: 'Manuscript' },
   { id: 'characters', label: 'Characters' },
   { id: 'notes', label: 'Notes' },
+  { id: 'whiteboards', label: 'Whiteboards' },
 ]
 
 function Tabs({ active, onChange }: { active: Tab; onChange: (tab: Tab) => void }) {
