@@ -87,6 +87,11 @@ async function openNotes() {
   return view
 }
 
+// The editor page is lazy-loaded; import it once up front so no single test pays for the cold
+// load (slow on CI runners).
+beforeAll(async () => {
+  await import('../pages/EditorPage')
+}, 60_000)
 beforeEach(() => jest.useFakeTimers({ advanceTimers: true }))
 afterEach(() => jest.useRealTimers())
 
