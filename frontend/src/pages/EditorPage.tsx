@@ -1,9 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, useParams, useSearchParams } from 'react-router'
 import { api, ApiError, type Book, type Manuscript } from '../api/client'
 import { Dialog } from '../components/Dialog'
 import { Button, FormError } from '../components/forms'
+import { CharactersPanel } from '../characters/CharactersPanel'
 import { ChapterOutline } from '../editor/ChapterOutline'
 import { CheckControls } from '../editor/CheckControls'
 import { HistoryPanel } from '../editor/HistoryPanel'
@@ -55,6 +56,10 @@ function Editor({ book, manuscript }: { book: Book; manuscript: Manuscript }) {
   const [topLine, setTopLine] = useState(1)
   const [chaptersOpen, setChaptersOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [params, setParams] = useSearchParams()
+  const tab: Tab = params.get('tab') === 'characters' ? 'characters' : 'manuscript'
+  const showTab = (next: Tab) =>
+    setParams(next === 'manuscript' ? {} : { tab: next }, { replace: true })
   const analyseTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
 
   const analyse = useCallback(() => {
@@ -125,7 +130,8 @@ function Editor({ book, manuscript }: { book: Book; manuscript: Manuscript }) {
         </div>
       </header>
 
-      <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-1">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-1 border-b border-line px-4 py-1">
+        <Tabs active={tab} onChange={showTab} />
         <CheckControls
           available={checking.available}
           switchedOn={checking.switchedOn}
@@ -169,7 +175,14 @@ function Editor({ book, manuscript }: { book: Book; manuscript: Manuscript }) {
       )}
       {sync.notice && <Banner tone="info">{sync.notice.text}</Banner>}
 
-      <div className="flex min-h-0 flex-1">
+      {/* The manuscript stays mounted while another tab is shown, so autosave keeps working. */}
+      <div
+        id="tab-manuscript"
+        role="tabpanel"
+        aria-labelledby="tab-manuscript-button"
+        hidden={tab !== 'manuscript'}
+        className="flex min-h-0 flex-1"
+      >
         <aside
           aria-label="Outline"
           className="hidden w-64 shrink-0 overflow-y-auto border-r border-line lg:block"
@@ -190,6 +203,16 @@ function Editor({ book, manuscript }: { book: Book; manuscript: Manuscript }) {
           />
         </div>
       </div>
+      {tab === 'characters' && (
+        <div
+          id="tab-characters"
+          role="tabpanel"
+          aria-labelledby="tab-characters-button"
+          className="min-h-0 flex-1"
+        >
+          <CharactersPanel bookId={book.id} />
+        </div>
+      )}
 
       <HistoryPanel
         book={book}
@@ -205,6 +228,38 @@ function Editor({ book, manuscript }: { book: Book; manuscript: Manuscript }) {
           <ChapterOutline entries={outline} active={active} onSelect={jump} />
         </div>
       </Dialog>
+    </div>
+  )
+}
+
+type Tab = 'manuscript' | 'characters'
+
+const TABS: { id: Tab; label: string }[] = [
+  { id: 'manuscript', label: 'Manuscript' },
+  { id: 'characters', label: 'Characters' },
+]
+
+function Tabs({ active, onChange }: { active: Tab; onChange: (tab: Tab) => void }) {
+  return (
+    <div role="tablist" aria-label="Book sections" className="flex gap-1">
+      {TABS.map((t) => (
+        <button
+          key={t.id}
+          id={`tab-${t.id}-button`}
+          type="button"
+          role="tab"
+          aria-selected={active === t.id}
+          aria-controls={`tab-${t.id}`}
+          onClick={() => onChange(t.id)}
+          className={`min-h-11 border-b-2 px-3 text-sm ${
+            active === t.id
+              ? 'border-accent font-medium'
+              : 'border-transparent text-muted hover:text-ink'
+          }`}
+        >
+          {t.label}
+        </button>
+      ))}
     </div>
   )
 }

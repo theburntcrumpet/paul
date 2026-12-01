@@ -165,6 +165,50 @@ export interface CheckLanguage {
   longCode: string
 }
 
+export type RelationshipType = 'PARENT' | 'PARTNER' | 'SIBLING' | 'FRIEND' | 'RIVAL' | 'OTHER'
+
+export interface Character {
+  id: number
+  name: string
+  aliases: string[]
+  summary: string
+  /** Markdown. */
+  description: string
+  /** e.g. #a1b2c3, or null for none. */
+  colour: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CharacterInput {
+  name?: string
+  aliases?: string[]
+  summary?: string
+  description?: string
+  /** '' clears the colour. */
+  colour?: string
+}
+
+export interface Relationship {
+  id: number
+  /** For PARENT, the parent; other types are symmetric. */
+  fromId: number
+  toId: number
+  type: RelationshipType
+  label: string
+}
+
+export interface Position {
+  x: number
+  y: number
+}
+
+export interface Cast {
+  characters: Character[]
+  relationships: Relationship[]
+  layout: Record<string, Position>
+}
+
 /** True when a save/revert was refused because the book moved on (another device saved). */
 export function isVersionConflict(
   e: unknown,
@@ -221,6 +265,30 @@ export const api = {
       }),
     downloadUrl: (id: number, version?: number) =>
       `/api/books/${id}/download${version === undefined ? '' : `?version=${version}`}`,
+  },
+  characters: {
+    cast: (bookId: number) => apiFetch<Cast>(`/api/books/${bookId}/characters`),
+    create: (bookId: number, input: CharacterInput) =>
+      apiFetch<Character>(`/api/books/${bookId}/characters`, { method: 'POST', json: input }),
+    update: (bookId: number, id: number, input: CharacterInput) =>
+      apiFetch<Character>(`/api/books/${bookId}/characters/${id}`, {
+        method: 'PATCH',
+        json: input,
+      }),
+    delete: (bookId: number, id: number) =>
+      apiFetch<void>(`/api/books/${bookId}/characters/${id}`, { method: 'DELETE' }),
+    relate: (bookId: number, fromId: number, toId: number, type: RelationshipType, label = '') =>
+      apiFetch<Relationship>(`/api/books/${bookId}/relationships`, {
+        method: 'POST',
+        json: { fromId, toId, type, label },
+      }),
+    unrelate: (bookId: number, id: number) =>
+      apiFetch<void>(`/api/books/${bookId}/relationships/${id}`, { method: 'DELETE' }),
+    saveLayout: (bookId: number, positions: Record<string, Position>) =>
+      apiFetch<Record<string, Position>>(`/api/books/${bookId}/character-layout`, {
+        method: 'PUT',
+        json: { positions },
+      }),
   },
   check: {
     status: () => apiFetch<{ enabled: boolean }>('/api/check/status'),
