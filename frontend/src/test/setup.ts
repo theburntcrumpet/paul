@@ -23,6 +23,36 @@ Range.prototype.getBoundingClientRect ??= emptyRect
 Range.prototype.getClientRects ??= emptyRectList
 document.elementFromPoint ??= () => null
 
+// React Flow measures nodes with ResizeObserver and reads transforms with DOMMatrixReadOnly.
+class StubResizeObserver {
+  private readonly callback: ResizeObserverCallback
+  constructor(callback: ResizeObserverCallback) {
+    this.callback = callback
+  }
+  observe(target: Element) {
+    this.callback(
+      [{ target, contentRect: { width: 180, height: 64 } } as unknown as ResizeObserverEntry],
+      this as unknown as ResizeObserver,
+    )
+  }
+  unobserve() {}
+  disconnect() {}
+}
+globalThis.ResizeObserver ??= StubResizeObserver as unknown as typeof ResizeObserver
+class StubDOMMatrixReadOnly {
+  m22: number
+  constructor(transform?: string) {
+    const scale = transform?.match(/scale\(([0-9.]+)\)/)?.[1]
+    this.m22 = scale ? Number(scale) : 1
+  }
+}
+;(globalThis as unknown as { DOMMatrixReadOnly: unknown }).DOMMatrixReadOnly ??=
+  StubDOMMatrixReadOnly
+Object.defineProperties(HTMLElement.prototype, {
+  offsetWidth: { configurable: true, get: () => 180 },
+  offsetHeight: { configurable: true, get: () => 64 },
+})
+
 // Editor drafts live in IndexedDB; start every test with none. (Not afterEach: unmounting the
 // editor at the end of a test rightly saves a draft of unsaved text.)
 beforeEach(async () => {
