@@ -6,8 +6,9 @@ import { defineConfig } from 'vite'
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: {
-    // The lazily loaded editor chunk (CodeMirror) is ~540 kB; everything else is far smaller.
-    chunkSizeWarningLimit: 600,
+    // The lazily loaded editor chunk (CodeMirror, checking, characters) is ~600 kB; the family
+    // tree (React Flow) loads separately. Everything else is far smaller.
+    chunkSizeWarningLimit: 650,
   },
   server: {
     port: 5173,
