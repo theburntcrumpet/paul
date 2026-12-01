@@ -6,6 +6,7 @@ import { Dialog } from '../components/Dialog'
 import { Button, FormError } from '../components/forms'
 import { CharacterCard } from '../characters/CharacterCard'
 import { CharactersPanel } from '../characters/CharactersPanel'
+import { NotesPanel } from '../documents/NotesPanel'
 import { castKey } from '../characters/useCast'
 import { ChapterOutline } from '../editor/ChapterOutline'
 import { CheckControls } from '../editor/CheckControls'
@@ -60,7 +61,9 @@ function Editor({ book, manuscript }: { book: Book; manuscript: Manuscript }) {
   const [chaptersOpen, setChaptersOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [params, setParams] = useSearchParams()
-  const tab: Tab = params.get('tab') === 'characters' ? 'characters' : 'manuscript'
+  const tab: Tab = TABS.some((t) => t.id === params.get('tab'))
+    ? (params.get('tab') as Tab)
+    : 'manuscript'
   const showTab = (next: Tab, characterId?: number) =>
     setParams(
       next === 'manuscript'
@@ -259,6 +262,16 @@ function Editor({ book, manuscript }: { book: Book; manuscript: Manuscript }) {
           />
         </Dialog>
       )}
+      {tab === 'notes' && (
+        <div
+          id="tab-notes"
+          role="tabpanel"
+          aria-labelledby="tab-notes-button"
+          className="min-h-0 flex-1"
+        >
+          <NotesPanel bookId={book.id} />
+        </div>
+      )}
       {tab === 'characters' && (
         <div
           id="tab-characters"
@@ -303,11 +316,12 @@ function useMediaQuery(query: string): boolean {
   return matches
 }
 
-type Tab = 'manuscript' | 'characters'
+type Tab = 'manuscript' | 'characters' | 'notes'
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'manuscript', label: 'Manuscript' },
   { id: 'characters', label: 'Characters' },
+  { id: 'notes', label: 'Notes' },
 ]
 
 function Tabs({ active, onChange }: { active: Tab; onChange: (tab: Tab) => void }) {
