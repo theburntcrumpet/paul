@@ -179,7 +179,7 @@ Each milestone is a **stack of small PRs** (each roughly 200–400 lines where p
 
 1. ~~**Retention**~~: decided, keep just the newest N (v1 is an empty manuscript, so there's nothing special to protect).
 2. **Notes versioning**: built as overwrite-on-save (no history) with conflict protection between devices; history can be added later if wanted.
-3. **Default author name / pen name**: per user, per book, or both? (It's needed for the export headers.)
+3. **Default author name / pen name**: built as both: each book keeps its own author name in its export options, and a book that hasn't been exported yet starts with the name its user last exported under. Change it if you want something else.
 4. **Licence** for the public repo (MIT, Apache-2.0, AGPL, …)?
 5. **Repo name**: `paul` under your GitHub account?
 6. **Hosting**: will this run on a home server or VPS, behind a reverse proxy with TLS? This affects the secure-cookie and remember-me settings.
