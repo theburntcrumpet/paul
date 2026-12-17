@@ -6,12 +6,9 @@ import {
   type PdfResult,
 } from '../api/client'
 import { relativeTime } from '../books/relativeTime'
+import { fileSize } from './keys'
 
 const NAMES: Record<ExportFormat, string> = { PDF: 'Paperback PDF', EPUB: 'Kindle EPUB' }
-
-function megabytes(bytes: number) {
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
-}
 
 export function ExportJobs({ bookId, jobs }: { bookId: number; jobs: ExportJob[] }) {
   if (jobs.length === 0) {
@@ -91,7 +88,7 @@ function PdfDetails({ result, download }: { result: PdfResult; download: React.R
   return (
     <div className="mt-2 flex flex-col gap-2 text-sm">
       <p>
-        {result.pageCount} pages · {megabytes(result.fileSize)} · inside margin {result.innerMargin}{' '}
+        {result.pageCount} pages · {fileSize(result.fileSize)} · inside margin {result.innerMargin}{' '}
         in, outside {result.outerMargin} in
       </p>
       <p>
@@ -113,7 +110,7 @@ function EpubDetails({ result, download }: { result: EpubResult; download: React
   return (
     <div className="mt-2 flex flex-col gap-2 text-sm">
       <p>
-        {megabytes(result.fileSize)} · {result.cover ? 'with cover' : 'no cover'}
+        {fileSize(result.fileSize)} · {result.cover ? 'with cover' : 'no cover'}
       </p>
       <p>
         {result.valid
