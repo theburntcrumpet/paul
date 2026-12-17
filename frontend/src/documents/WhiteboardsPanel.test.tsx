@@ -79,7 +79,13 @@ describe('whiteboards tab', () => {
 
     expect(await screen.findByText(/No whiteboards yet/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'New whiteboard' }))
-    const canvas = await screen.findByRole('region', { name: 'Whiteboard: Untitled whiteboard' })
+    // The first board to open in the file pays for loading the lazy editor; under a busy test
+    // run that can take longer than the default wait.
+    const canvas = await screen.findByRole(
+      'region',
+      { name: 'Whiteboard: Untitled whiteboard' },
+      { timeout: 15_000 },
+    )
 
     await userEvent.click(within(canvas).getByRole('button', { name: 'Pan' }))
     await tick(DOCUMENT_SAVE_DELAY_MS + 50)
@@ -96,7 +102,7 @@ describe('whiteboards tab', () => {
     ).toBeInTheDocument()
     const saved = JSON.parse(boards.get(70)!.content) as { elements: { type: string }[] }
     expect(saved.elements.map((e) => e.type)).toEqual(['rectangle'])
-  })
+  }, 30_000)
 
   it('opens an existing drawing', async () => {
     server([
