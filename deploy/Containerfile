@@ -23,9 +23,45 @@ COPY --from=frontend /src/frontend/dist/ src/main/resources/static/
 RUN ./mvnw -B -q package -DskipTests -Djacoco.skip=true \
  && mv target/paul-*.jar /paul.jar
 
-# ---- 3. Runtime -------------------------------------------------------------
+# ---- 3. Export downloads ----------------------------------------------------
+# The Crimson Text font (SIL Open Font Licence) and EPUBCheck, pinned and checked by SHA-256.
+FROM docker.io/library/eclipse-temurin:25-jre AS downloads
+RUN apt-get update && apt-get install -y --no-install-recommends curl unzip ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+ARG FONTS_COMMIT=214da10a99e5a6d390cb7465c4bd217f4d3f41ce
+ARG EPUBCHECK_VERSION=5.4.0
+WORKDIR /fonts/crimson-text
+RUN set -eu; \
+    base=https://raw.githubusercontent.com/google/fonts/$FONTS_COMMIT/ofl/crimsontext; \
+    for f in CrimsonText-Regular.ttf CrimsonText-Italic.ttf CrimsonText-Bold.ttf CrimsonText-BoldItalic.ttf OFL.txt; do \
+      curl -fsSLo "$f" "$base/$f"; \
+    done; \
+    printf '%s\n' \
+      '48e6c5d5ad1d01599d374ecb817e15890d1feb3b8a3a88e527d44c90389e1f06  CrimsonText-Regular.ttf' \
+      '4ed1699ac7c64e8b3d33f6bb8323c3d7206b0d7bacb9ee2d65c697e6014d29de  CrimsonText-Italic.ttf' \
+      'a3a0765fc5e8d0b49b540a23aefe0184887dd79f06a0bdf4db7035cea6befa93  CrimsonText-Bold.ttf' \
+      '467013e913e46304760461c46661c994b2aa1769e3fbd31371026300315181b4  CrimsonText-BoldItalic.ttf' \
+      '50fd67cddc097377a5c871e8452b778bc5aedfa3480a705cb27c5e3a078218df  OFL.txt' \
+      | sha256sum -c -
+WORKDIR /opt
+RUN set -eu; \
+    curl -fsSLo epubcheck.zip \
+      "https://github.com/w3c/epubcheck/releases/download/v$EPUBCHECK_VERSION/epubcheck-$EPUBCHECK_VERSION.zip"; \
+    echo '33350c61038e71dfb3d45a76aed04bf5481e6d5500cb780f6e98db8bbd15a28c  epubcheck.zip' | sha256sum -c -; \
+    unzip -q epubcheck.zip && mv "epubcheck-$EPUBCHECK_VERSION" epubcheck && rm epubcheck.zip
+
+# ---- 4. Runtime -------------------------------------------------------------
 FROM docker.io/library/eclipse-temurin:25-jre
-RUN groupadd --system paul && useradd --system --gid paul --home-dir /data paul \
+# The publishing export runs pandoc and XeLaTeX (BOOK_PIPELINE.md), then checks the PDF with poppler.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      pandoc texlive-xetex texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended \
+      texlive-lang-english texlive-lang-european fonts-texgyre poppler-utils \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=downloads /fonts/crimson-text/ /usr/local/share/fonts/crimson-text/
+COPY --from=downloads /opt/epubcheck/ /opt/epubcheck/
+RUN fc-cache -f \
+ && groupadd --system paul && useradd --system --gid paul --home-dir /data paul \
  && mkdir -p /data && chown paul:paul /data
 COPY --from=backend /paul.jar /app/paul.jar
 

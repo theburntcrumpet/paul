@@ -82,4 +82,16 @@ class FileSystemStorageServiceTest {
         assertThatThrownBy(() -> storage.deleteTree("books/..")).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> storage.deleteTree(".")).isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    void handsOutLocalDirectoriesInsideTheStore() throws Exception {
+        var dir = storage.directory("books/1/exports/7");
+
+        assertThat(dir).isDirectory().isEqualTo(tmp.resolve("files/books/1/exports/7").toAbsolutePath().normalize());
+        java.nio.file.Files.writeString(dir.resolve("book.pdf"), "pdf");
+        storage.deleteTree("books/1");
+        assertThat(dir).doesNotExist();
+        assertThatThrownBy(() -> storage.directory("../outside")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> storage.directory(".")).isInstanceOf(IllegalArgumentException.class);
+    }
 }

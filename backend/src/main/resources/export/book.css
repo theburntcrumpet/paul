@@ -1,0 +1,7 @@
+body { font-family: serif; line-height: 1.4; }
+p { text-indent: 1.3em; margin: 0; text-align: justify; }
+h1 + p, h2 + p, hr + p { text-indent: 0; }
+h1 { text-align: center; font-weight: normal; margin-top: 2em; margin-bottom: 1.5em; page-break-before: always; }
+h2 { text-align: center; font-style: italic; font-weight: normal; margin: 1.5em 0 1em; }
+hr { border: none; text-align: center; margin: 1em 0; height: 1.5em; }
+hr:after { content: "* * *"; }

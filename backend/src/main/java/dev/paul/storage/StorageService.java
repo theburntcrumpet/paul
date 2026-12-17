@@ -21,4 +21,10 @@ public interface StorageService {
 
     /** Deletes everything under {@code prefix} (a "directory"); missing prefixes are ignored. */
     void deleteTree(String prefix);
+
+    /**
+     * A local directory for {@code prefix}, created if missing, for work that needs real files on
+     * disk (exports run command-line tools). It's deleted along with its book like any other prefix.
+     */
+    java.nio.file.Path directory(String prefix);
 }
