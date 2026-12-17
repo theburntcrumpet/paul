@@ -23,6 +23,8 @@ export class ApiError extends Error {
 export interface RequestOptions extends Omit<RequestInit, 'body'> {
   /** Serialised as JSON when present. */
   json?: unknown
+  /** Sent as-is (e.g. an image), with the blob's type as its Content-Type. */
+  blob?: Blob
 }
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
@@ -44,7 +46,7 @@ export function csrfToken(): string | undefined {
  * {@link ApiError}s.
  */
 export async function apiFetch<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { json, headers, ...rest } = options
+  const { json, blob, headers, ...rest } = options
   const method = (rest.method ?? 'GET').toUpperCase()
   const token = SAFE_METHODS.has(method) ? undefined : csrfToken()
   const init: RequestInit = {
@@ -53,10 +55,12 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
     headers: {
       Accept: 'application/json',
       ...(json !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      ...(blob?.type ? { 'Content-Type': blob.type } : {}),
       ...(token ? { [CSRF_HEADER]: token } : {}),
       ...headers,
     },
     ...(json !== undefined ? { body: JSON.stringify(json) } : {}),
+    ...(blob !== undefined ? { body: blob } : {}),
   }
 
   const response = await fetch(path, init)
@@ -237,6 +241,102 @@ export function isRevisionConflict(
 }
 
 /** True when a save/revert was refused because the book moved on (another device saved). */
+export type TrimSize =
+  | 'T5X8'
+  | 'T5_06X7_81'
+  | 'T5_25X8'
+  | 'T5_5X8_5'
+  | 'T6X9'
+  | 'T6_14X9_21'
+  | 'T6_69X9_61'
+  | 'T7X10'
+  | 'T7_5X9_25'
+  | 'T8X10'
+  | 'T8_5X11'
+export type Paper = 'CREAM' | 'WHITE'
+export type ChapterStart = 'ANY' | 'RIGHT'
+export type ExportFont = 'CRIMSON_TEXT' | 'TEX_GYRE_PAGELLA'
+export type ExportFormat = 'PDF' | 'EPUB'
+
+export interface ExportOptions {
+  author: string
+  /** Blank means "© year author. All rights reserved." */
+  rights: string
+  trimSize: TrimSize
+  paper: Paper
+  chapterStart: ChapterStart
+  tableOfContents: boolean
+  font: ExportFont
+  fontSize: number
+}
+
+export interface CoverInfo {
+  type: 'JPEG' | 'PNG'
+  width: number
+  height: number
+  size: number
+  warnings: string[]
+}
+
+export interface ExportSettings {
+  options: ExportOptions
+  /** False when the export tools aren't installed (outside the container image). */
+  available: boolean
+  trimSizes: { id: TrimSize; label: string; width: number; height: number }[]
+  fonts: { id: ExportFont; label: string }[]
+  cover: CoverInfo | null
+}
+
+export interface QuoteWarning {
+  line: number
+  chapter: string
+  excerpt: string
+  opening: number
+  closing: number
+}
+
+export interface PdfResult {
+  fileName: string
+  fileSize: number
+  pageCount: number
+  trimSize: TrimSize
+  paper: Paper
+  innerMargin: number
+  outerMargin: number
+  fonts: { name: string; embedded: boolean }[]
+  allFontsEmbedded: boolean
+  quoteWarnings: number
+  warnings: string[]
+}
+
+export interface EpubResult {
+  fileName: string
+  fileSize: number
+  valid: boolean
+  errors: number
+  warnings: number
+  messages: { severity: string; message: string; location: string }[]
+  cover: boolean
+  quoteWarnings: number
+}
+
+export type ExportStatus = 'QUEUED' | 'RUNNING' | 'SUCCEEDED' | 'FAILED'
+
+export interface ExportJob {
+  id: number
+  format: ExportFormat
+  status: ExportStatus
+  step: number
+  steps: number
+  stepLabel: string
+  versionNo: number
+  createdAt: string
+  finishedAt: string | null
+  error: string | null
+  /** PdfResult or EpubResult when it succeeded; `{ log }` with the tool's output when it failed. */
+  result: PdfResult | EpubResult | { log: string } | null
+}
+
 export function isVersionConflict(
   e: unknown,
 ): e is ApiError & { body: { currentVersion: number } } {
@@ -357,6 +457,28 @@ export const api = {
       apiFetch<{ word: string }>('/api/dictionary', { method: 'POST', json: { word } }),
     remove: (word: string) =>
       apiFetch<void>(`/api/dictionary/${encodeURIComponent(word)}`, { method: 'DELETE' }),
+  },
+  exports: {
+    settings: (bookId: number) => apiFetch<ExportSettings>(`/api/books/${bookId}/export/settings`),
+    saveSettings: (bookId: number, options: ExportOptions) =>
+      apiFetch<ExportSettings>(`/api/books/${bookId}/export/settings`, {
+        method: 'PUT',
+        json: options,
+      }),
+    typography: (bookId: number) =>
+      apiFetch<{ version: number; warnings: QuoteWarning[] }>(
+        `/api/books/${bookId}/export/typography`,
+      ),
+    jobs: (bookId: number) => apiFetch<ExportJob[]>(`/api/books/${bookId}/export/jobs`),
+    start: (bookId: number, format: ExportFormat) =>
+      apiFetch<ExportJob>(`/api/books/${bookId}/export/jobs`, { method: 'POST', json: { format } }),
+    downloadUrl: (bookId: number, jobId: number) =>
+      `/api/books/${bookId}/export/jobs/${jobId}/download`,
+    coverUrl: (bookId: number) => `/api/books/${bookId}/export/cover`,
+    uploadCover: (bookId: number, image: Blob) =>
+      apiFetch<CoverInfo>(`/api/books/${bookId}/export/cover`, { method: 'PUT', blob: image }),
+    deleteCover: (bookId: number) =>
+      apiFetch<void>(`/api/books/${bookId}/export/cover`, { method: 'DELETE' }),
   },
   users: {
     list: () => apiFetch<UserSummary[]>('/api/users'),
