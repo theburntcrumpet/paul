@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -89,6 +90,7 @@ public class ExportService {
     private final UserRepository users;
     private final StorageService storage;
     private final TypographyService typography;
+    private final CoverService covers;
     private final ExportTools tools;
     private final ExportProperties properties;
     private final JsonMapper json;
@@ -97,21 +99,22 @@ public class ExportService {
 
     @Autowired
     ExportService(ExportJobRepository jobs, ExportSettingsService settings, BookService books, UserRepository users,
-            StorageService storage, TypographyService typography, ExportTools tools, ExportProperties properties,
-            JsonMapper json) {
-        this(jobs, settings, books, users, storage, typography, tools, properties, json,
+            StorageService storage, TypographyService typography, CoverService covers, ExportTools tools,
+            ExportProperties properties, JsonMapper json) {
+        this(jobs, settings, books, users, storage, typography, covers, tools, properties, json,
                 Executors.newSingleThreadExecutor(Thread.ofPlatform().name("export-", 1).daemon().factory()));
     }
 
     ExportService(ExportJobRepository jobs, ExportSettingsService settings, BookService books, UserRepository users,
-            StorageService storage, TypographyService typography, ExportTools tools, ExportProperties properties,
-            JsonMapper json, Executor executor) {
+            StorageService storage, TypographyService typography, CoverService covers, ExportTools tools,
+            ExportProperties properties, JsonMapper json, Executor executor) {
         this.jobs = jobs;
         this.settings = settings;
         this.books = books;
         this.users = users;
         this.storage = storage;
         this.typography = typography;
+        this.covers = covers;
         this.tools = tools;
         this.properties = properties;
         this.json = json;
@@ -303,9 +306,20 @@ public class ExportService {
         update(plan, job -> job.succeed(json.writeValueAsString(result)));
     }
 
-    /** Adds {@code --epub-cover-image} when the book has a cover. (Covers arrive in a later change.) */
-    boolean addCover(Plan plan, List<String> args) {
-        return false;
+    /** Copies the book's cover into the export and adds {@code --epub-cover-image}, if it has one. */
+    private boolean addCover(Plan plan, List<String> args) {
+        Optional<CoverService.CoverFile> cover = covers.file(plan.bookId());
+        if (cover.isEmpty()) {
+            return false;
+        }
+        String name = cover.get().path().getFileName().toString();
+        try {
+            Files.copy(cover.get().path(), plan.dir().resolve(name));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        args.add("--epub-cover-image=" + name);
+        return true;
     }
 
     private void failed(Plan plan, String message, String toolLog) {

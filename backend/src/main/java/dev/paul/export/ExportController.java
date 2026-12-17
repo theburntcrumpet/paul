@@ -1,18 +1,23 @@
 package dev.paul.export;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.Principal;
 import java.util.Arrays;
 import java.util.List;
 
 import dev.paul.book.BookService;
+import dev.paul.web.ApiException;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
+import org.springframework.http.CacheControl;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -23,8 +28,8 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Publishing export for one book: its options, the typography check, and export jobs (start, follow,
- * download).
+ * Publishing export for one book: its options, the typography check, the Kindle cover image, and
+ * export jobs (start, follow, download).
  */
 @RestController
 @RequestMapping("/api/books/{bookId}/export")
@@ -39,7 +44,7 @@ public class ExportController {
 
     /** The book's options, plus the choices the export page offers and whether exporting works here. */
     public record SettingsView(ExportOptions options, boolean available, List<TrimSizeView> trimSizes,
-            List<FontView> fonts) {}
+            List<FontView> fonts, CoverService.CoverInfo cover) {}
 
     public record StartRequest(ExportJob.Format format) {}
 
@@ -47,13 +52,15 @@ public class ExportController {
     private final TypographyService typography;
     private final ExportSettingsService settings;
     private final ExportService exports;
+    private final CoverService covers;
 
     public ExportController(BookService books, TypographyService typography, ExportSettingsService settings,
-            ExportService exports) {
+            ExportService exports, CoverService covers) {
         this.books = books;
         this.typography = typography;
         this.settings = settings;
         this.exports = exports;
+        this.covers = covers;
     }
 
     @GetMapping("/typography")
@@ -64,13 +71,13 @@ public class ExportController {
 
     @GetMapping("/settings")
     public SettingsView settings(@PathVariable long bookId, Principal principal) {
-        return view(settings.get(bookId, principal.getName()));
+        return view(bookId, settings.get(bookId, principal.getName()));
     }
 
     @PutMapping("/settings")
     public SettingsView saveSettings(@PathVariable long bookId, @RequestBody ExportOptions options,
             Principal principal) {
-        return view(settings.save(bookId, principal.getName(), options));
+        return view(bookId, settings.save(bookId, principal.getName(), options));
     }
 
     @GetMapping("/jobs")
@@ -100,10 +107,34 @@ public class ExportController {
                 .body(new FileSystemResource(download.file()));
     }
 
-    private SettingsView view(ExportOptions options) {
+    /** The Kindle cover image for EPUB exports. */
+    @GetMapping("/cover")
+    public ResponseEntity<Resource> cover(@PathVariable long bookId) {
+        CoverService.CoverFile cover = covers.file(bookId).orElseThrow(
+                () -> new ApiException(HttpStatus.NOT_FOUND, "NO_COVER", "This book has no cover image"));
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(cover.type().contentType()))
+                .cacheControl(CacheControl.noCache())
+                .body(new FileSystemResource(cover.path()));
+    }
+
+    /** Uploads the cover as the request body (a JPEG or PNG). */
+    @PutMapping("/cover")
+    public CoverService.CoverInfo uploadCover(@PathVariable long bookId, InputStream body) throws IOException {
+        return covers.save(bookId, body.readNBytes(CoverService.MAX_BYTES + 1));
+    }
+
+    @DeleteMapping("/cover")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteCover(@PathVariable long bookId) {
+        covers.delete(bookId);
+    }
+
+    private SettingsView view(long bookId, ExportOptions options) {
         return new SettingsView(options, exports.available(),
                 Arrays.stream(ExportOptions.TrimSize.values())
                         .map(t -> new TrimSizeView(t, t.label(), t.width(), t.height())).toList(),
-                Arrays.stream(ExportOptions.Font.values()).map(f -> new FontView(f, f.family())).toList());
+                Arrays.stream(ExportOptions.Font.values()).map(f -> new FontView(f, f.family())).toList(),
+                covers.info(bookId).orElse(null));
     }
 }
