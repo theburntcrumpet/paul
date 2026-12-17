@@ -100,6 +100,19 @@ public class FileSystemStorageService implements StorageService {
         }
     }
 
+    @Override
+    public Path directory(String prefix) {
+        Path dir = resolve(prefix);
+        if (dir.equals(root)) {
+            throw new IllegalArgumentException("Refusing to hand out the whole store");
+        }
+        try {
+            return Files.createDirectories(dir);
+        } catch (IOException e) {
+            throw new UncheckedIOException("Cannot create " + prefix, e);
+        }
+    }
+
     /** Maps a key to a path, rejecting anything that would escape the store. */
     Path resolve(String key) {
         if (key == null || key.isBlank() || key.startsWith("/") || key.contains("\\") || key.contains("\0")) {

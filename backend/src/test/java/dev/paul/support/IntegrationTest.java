@@ -27,6 +27,8 @@ public abstract class IntegrationTest {
     @DynamicPropertySource
     static void dataDirProperties(DynamicPropertyRegistry registry) {
         registry.add("paul.data-dir", dataDir::toString);
+        // Tests never run the real export tools (export tests use fakes), whether or not they're installed.
+        registry.add("paul.export.enabled", () -> "false");
     }
 
     private static Path createDataDir() {
