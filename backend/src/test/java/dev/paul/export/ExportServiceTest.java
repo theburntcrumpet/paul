@@ -57,6 +57,9 @@ class ExportServiceTest extends IntegrationTest {
     TypographyService typography;
 
     @Autowired
+    CoverService covers;
+
+    @Autowired
     ExportProperties properties;
 
     @Autowired
@@ -86,7 +89,8 @@ class ExportServiceTest extends IntegrationTest {
     }
 
     ExportService service(Executor executor) {
-        return new ExportService(jobs, settings, books, users, storage, typography, tools, properties, json, executor);
+        return new ExportService(jobs, settings, books, users, storage, typography, covers, tools, properties, json,
+                executor);
     }
 
     Path jobDir(long jobId) {
@@ -230,6 +234,16 @@ class ExportServiceTest extends IntegrationTest {
         assertThat(result.path("messages").get(0).path("location").asString()).isEqualTo("EPUB/text/ch001.xhtml:12");
         assertThat(exports.download(bookId, id).fileName()).isEqualTo("A Shag for Christmas.epub");
         assertThat(exports.download(bookId, id).contentType()).isEqualTo("application/epub+zip");
+    }
+
+    @Test
+    void anEpubUsesTheBooksCover() throws Exception {
+        covers.save(bookId, CoverServiceTest.png(1600, 2560));
+
+        long id = exports.start(bookId, author, Format.EPUB).id();
+
+        assertThat(tools.pandocArgs.getFirst()).contains("--epub-cover-image=cover.png");
+        assertThat(exports.get(bookId, id).result().path("cover").asBoolean()).isTrue();
     }
 
     @Test
