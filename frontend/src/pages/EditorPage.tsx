@@ -153,6 +153,12 @@ function Editor({ book, manuscript }: { book: Book; manuscript: Manuscript }) {
           >
             Download .md
           </a>
+          <Link
+            to={`/books/${book.id}/export`}
+            className="inline-flex min-h-11 items-center rounded-md border border-line px-4 text-sm font-medium hover:bg-line/60"
+          >
+            Export
+          </Link>
           <Button onClick={() => void sync.saveNow()} disabled={state.kind === 'saving'}>
             Save
           </Button>
